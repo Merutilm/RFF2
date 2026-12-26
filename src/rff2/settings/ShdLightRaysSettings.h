@@ -8,9 +8,16 @@
 namespace merutilm::rff2 {
     /** The bright colors are spread from the center. The default value is not visible. */
     struct ShdLightRaysSettings {
+
+        // the darker colors are not spread
+        float threshold = 0.5f;
         float intensity = 0;
-        float length = 0.5f; // the ratio to the distance between the pixel and the center
-        float decay = 0.95f; // how much the light remains for each sample
+
+        // the ratio to the distance between the pixel and the center
+        float length = 0.5f;
+
+        // how much the light remains for each sample
+        float decay = 0.95f;
         glm::vec2 center = {0.5f, 0.5f};
     };
 } // namespace merutilm::rff2

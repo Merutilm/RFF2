@@ -10,6 +10,7 @@
 #define DESC_TIME 2
 #define DESC_BATCH_RESULT 3
 #define DESC_SMOOTH_ZOOM 4
+#define DESC_FRACTAL_SURFACE 6
 
 // include descriptors
 #include <desc_iteration.glsl>
@@ -21,6 +22,7 @@
 // include utilities
 #include <utils_iteration.glsl>
 #include <utils_palette.glsl>
+#include <utils_strand.glsl>
 
 layout (set = 5, binding = 0) uniform sampler2D snapshot;
 
@@ -46,7 +48,9 @@ void main() {
         return;
     }
 
-    color = palette_get_color(iteration, iter_coord);
+    // the height is expensive, so it is skipped if it is not used
+    float strand_height = palette_settings.strand_bend != 0 ? strand_get_height(iter_coord) : 0;
+    color = palette_get_color(iteration, iter_coord, strand_height);
 
     uint index = (iteration_info_settings.extent.y - iter_coord.y - 1) * iteration_info_settings.extent.x + iter_coord.x;
     if(smooth_zoom_settings.pos_delta == vec2(0) && smooth_zoom_settings.log_zoom_delta == 0 && perturbation_main_iterator == PMI_GPU && batch_result_data.completed[index] == CSPR_RUNNING){

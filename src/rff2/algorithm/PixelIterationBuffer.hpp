@@ -14,6 +14,7 @@
 #include "../data/ComputeShaderBatchStagingData.hpp"
 #include "../data/GraphicsMatrixBuffer.h"
 #include "AutoInterval.hpp"
+#include "EscapePoint.hpp"
 #include "HNREPeriodMat.hpp"
 #include "IterationDistribution.hpp"
 #include "IterationGradient.hpp"
@@ -40,6 +41,11 @@ namespace merutilm::rff2 {
         std::unique_ptr<GraphicsMatrixBuffer<double>> stripe1IterationBuf;
         std::unique_ptr<GraphicsMatrixBuffer<double>> stripe2IterationBuf;
         std::unique_ptr<GraphicsMatrixBuffer<double>> slopeIterationBuf;
+
+        // Always stored like the log-iteration. It is uploaded only if the strands are used.
+        std::unique_ptr<GraphicsMatrixBuffer<glm::uvec2>> escapePointBuf;
+        EscapeTransform escapeTransform;
+        bool strandUsed = false;
 
         // shared : render threads publishing their pixels
         // unique : regenerating whole pixels, or changing the modular lengths
@@ -88,13 +94,15 @@ namespace merutilm::rff2 {
 
         /**
          * This must be called when the reference is generated, because the length depends on the period matrix.
+         * @param newEscapeTransform the transform of the escape points which will be computed after this
          */
         void reloadIterationBuf(HNREPeriodMat newPeriodMat, const double newLogMaxIteration,
-                                const bool useRawIteration) {
+                                const EscapeTransform &newEscapeTransform, const bool useRawIteration) {
             std::unique_lock lock(publishMutex);
             const size_t len = static_cast<size_t>(width) * height * newPeriodMat.levels() * (useModular ? 1 : 0);
             periodMat = std::move(newPeriodMat);
             logMaxIteration = newLogMaxIteration;
+            escapeTransform = newEscapeTransform;
             rawIterationValid = useModular && useRawIteration;
             resetModularIteration();
             if (iterationBuf.size() != len) {
@@ -116,7 +124,10 @@ namespace merutilm::rff2 {
             try {
                 deallocateModular();
                 visibleLogIterationBuf = nullptr;
+                escapePointBuf = nullptr;
                 visibleLogIterationBuf = createBuffer(newWidth, newHeight);
+                escapePointBuf = createBuffer<glm::uvec2>(newWidth, newHeight);
+                clearEscapePoints();
                 width = newWidth;
                 height = newHeight;
                 setGradientColumns(0);
@@ -131,7 +142,7 @@ namespace merutilm::rff2 {
         }
 
         /**
-         * Allocates or releases everything except for the log-iteration, which is always kept.
+         * Allocates or releases everything except for the log-iteration and the escape points, which are always kept.
          * The render threads must be stopped.
          * @return true if it is changed
          */
@@ -172,6 +183,7 @@ namespace merutilm::rff2 {
             visibleLogIterationBuf->fillDefault();
             std::ranges::fill(visibleDecIterationBuf, 0);
             std::ranges::fill(iterationBuf, 0);
+            clearEscapePoints();
             resetModularIteration();
             setIterationRange({});
             defaultRemained = true;
@@ -185,11 +197,12 @@ namespace merutilm::rff2 {
             assert(x < width && y < height);
             const size_t index = static_cast<size_t>(y) * width + x;
             if (!useModular)
-                return {.logIteration = &(*visibleLogIterationBuf)[index]};
+                return {.logIteration = &(*visibleLogIterationBuf)[index], .escapePoint = &(*escapePointBuf)[index]};
             const size_t levels = periodMat.levels();
             return {.iterationsArray = std::span(iterationBuf.begin() + index * levels, levels),
                     .logIteration = &(*visibleLogIterationBuf)[index],
-                    .decIteration = &visibleDecIterationBuf[index]};
+                    .decIteration = &visibleDecIterationBuf[index],
+                    .escapePoint = &(*escapePointBuf)[index]};
         }
 
         /**
@@ -285,8 +298,9 @@ namespace merutilm::rff2 {
                 decIterations.size() != visibleDecIterationBuf.size())
                 return;
 
+            const auto isAvailable = [&](const size_t i) { return iterations[i * levels] != itt::PTB_MAX; };
             for (size_t i = 0; i < results.size(); ++i) {
-                const size_t source = findRawIterationSource(i, iterations, results);
+                const size_t source = findSource(i, results, isAvailable);
                 const auto dst = std::span(iterationBuf).subspan(i * levels, levels);
                 if (source < results.size()) {
                     std::ranges::copy(iterations.subspan(source * levels, levels), dst.begin());
@@ -300,6 +314,23 @@ namespace merutilm::rff2 {
             regenerateModular();
             setGradientColumns(width);
             regenerateGradient();
+        }
+
+        /**
+         * Overwrites the escape points generated by the compute shader.
+         * @param results the interpolated pixel uses the escape point of the adjacent pixel
+         */
+        void overwriteEscapePoints(const std::span<const glm::uvec2> points, const std::span<const uint32_t> results) {
+            std::unique_lock lock(publishMutex);
+            if (points.size() != escapePointBuf->getData().size() || points.size() != results.size())
+                return;
+
+            const auto isAvailable = [&](const size_t i) { return EscapePoint::isAvailable(points[i]); };
+            for (size_t i = 0; i < results.size(); ++i) {
+                const size_t source = findSource(i, results, isAvailable);
+                (*escapePointBuf)[i] = source < results.size() ? points[source] : glm::uvec2(0);
+            }
+            markUpdate();
         }
 
         /** Overwrites whole pixels. The raw iterations are ignored if its size is mismatched. */
@@ -317,6 +348,11 @@ namespace merutilm::rff2 {
                 visibleDecIterationBuf = decIterations;
             }
             logMaxIteration = newLogMaxIteration;
+
+            // the map does not contain the escape points
+            escapeTransform = {};
+            clearEscapePoints();
+
             resetModularIteration();
             visibleLogIterationBuf->getData() = logIterations;
             defaultRemained = false;
@@ -326,7 +362,7 @@ namespace merutilm::rff2 {
         }
 
         /**
-         * Applies the modular lengths of the shader. No fractal calculation is required.
+         * Applies the modular lengths and the strands of the shader. No fractal calculation is required.
          * @return true if the image has to be uploaded again.
          */
         bool applyShader(const ShaderSettings &shader) {
@@ -338,10 +374,17 @@ namespace merutilm::rff2 {
                 distributionSource = source;
                 resetDistribution();
             }
+            const bool strandChanged = strandUsed != shader.isStrandUsed();
+            if (strandChanged) {
+                strandUsed = !strandUsed;
+                // they are not uploaded while the strands are not used
+                if (escapePointBuf)
+                    escapePointBuf->markUpdate();
+            }
             if (key == shaderKey || !useModular) {
                 shaderKey = key;
                 // it is called before the first resize() when the app starts
-                return sourceChanged && visibleLogIterationBuf && !defaultRemained;
+                return (sourceChanged || strandChanged) && visibleLogIterationBuf && !defaultRemained;
             }
             shaderKey = key;
             // the gradient does not depend on the lengths
@@ -368,6 +411,8 @@ namespace merutilm::rff2 {
                 if (modularKey.isActive(i))
                     filled |= modularBuf(i).fill();
             }
+            if (isStrandUsed())
+                filled |= escapePointBuf->fill();
             return filled;
         }
 
@@ -408,6 +453,13 @@ namespace merutilm::rff2 {
                     return *slopeIterationBuf;
             }
         }
+
+        /** Whether the escape points are required by the shader, and they exist. */
+        [[nodiscard]] bool isStrandUsed() const { return strandUsed && escapeTransform.isAvailable(); }
+
+        [[nodiscard]] const GraphicsMatrixBuffer<glm::uvec2> &getEscapePointBuf() const { return *escapePointBuf; }
+
+        [[nodiscard]] const EscapeTransform &getEscapeTransform() const { return escapeTransform; }
 
         [[nodiscard]] bool isDefaultRemained() const { return defaultRemained; }
 
@@ -530,9 +582,20 @@ namespace merutilm::rff2 {
             }
         }
 
-        /** @return the pixel which has the iterations for the given pixel, or the number of pixels if it does not exist */
-        [[nodiscard]] size_t findRawIterationSource(const size_t index, const std::span<const itt::ptb> iterations,
-                                                    const std::span<const uint32_t> results) const {
+        void clearEscapePoints() {
+            if (!escapePointBuf)
+                return;
+            std::ranges::fill(escapePointBuf->getData(), glm::uvec2(0));
+            escapePointBuf->markUpdate();
+        }
+
+        /**
+         * @param isAvailable whether the interpolated pixel can use the value of the given pixel
+         * @return the pixel which has the value for the given pixel, or the number of pixels if it does not exist
+         */
+        template<std::predicate<size_t> F>
+        [[nodiscard]] size_t findSource(const size_t index, const std::span<const uint32_t> results,
+                                        const F &isAvailable) const {
             using enum ComputeShaderPixelResult;
             const auto result = static_cast<ComputeShaderPixelResult>(results[index]);
             if (result == COMPLETED || result == REAL_AXIS)
@@ -548,14 +611,14 @@ namespace merutilm::rff2 {
                                            y + 1 < height ? index + width : results.size()};
             const auto it = std::ranges::find_if(candidates, [&](const size_t i) {
                 return i < results.size() && static_cast<ComputeShaderPixelResult>(results[i]) == COMPLETED &&
-                       iterations[i * periodMat.levels()] != itt::PTB_MAX;
+                       isAvailable(i);
             });
             return it == candidates.end() ? results.size() : *it;
         }
 
-        [[nodiscard]] std::unique_ptr<GraphicsMatrixBuffer<double>> createBuffer(const uint32_t w,
-                                                                                 const uint32_t h) const {
-            return std::make_unique<GraphicsMatrixBuffer<double>>(
+        template<typename T = double>
+        [[nodiscard]] std::unique_ptr<GraphicsMatrixBuffer<T>> createBuffer(const uint32_t w, const uint32_t h) const {
+            return std::make_unique<GraphicsMatrixBuffer<T>>(
                     core, w, h, VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
                     VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT |
                             VK_MEMORY_PROPERTY_HOST_CACHED_BIT);
@@ -591,6 +654,7 @@ namespace merutilm::rff2 {
         void markUpdate() {
             distributionOutdated = true;
             visibleLogIterationBuf->markUpdate();
+            escapePointBuf->markUpdate();
             if (!useModular)
                 return;
             for (size_t i = 0; i < VIDEO_MODULAR_CHANNELS; ++i) {

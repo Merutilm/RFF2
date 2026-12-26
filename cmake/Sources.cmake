@@ -42,6 +42,9 @@ add_executable(
         ${CMAKE_SOURCE_DIR}/src/rff2/app/ui/FnVideo.cpp
         ${CMAKE_SOURCE_DIR}/src/rff2/app/IOUtilities.cpp
         ${CMAKE_SOURCE_DIR}/src/rff2/io/RFFStaticMapBinary.cpp
+        ${CMAKE_SOURCE_DIR}/src/rff2/io/loader/rfl/RFLLoader.cpp
+        ${CMAKE_SOURCE_DIR}/src/rff2/io/loader/rfm/RFMLoader.cpp
+        ${CMAKE_SOURCE_DIR}/src/rff2/io/loader/rfs/RFSLoader.cpp
         ${CMAKE_SOURCE_DIR}/src/rff2/io/RFFLocationBinary.cpp
         ${CMAKE_SOURCE_DIR}/src/rff2/io/KFRColorLoader.cpp
         ${CMAKE_SOURCE_DIR}/src/rff2/vulkan/GPCIterationPalette.cpp

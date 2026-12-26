@@ -41,7 +41,11 @@ namespace merutilm::rff2 {
                     NONE,
                     SINGLE_DIRECTION,
                     SMOOTH,
-                    SQUARED
+                    SQUARED,
+                    TRIANGLE,
+                    PULSE,
+                    DOUBLE,
+                    CONTOUR
                 };
             }
             if constexpr (std::is_same_v<E, ShdPaletteColorSource>) {
@@ -105,6 +109,10 @@ namespace merutilm::rff2 {
                     case SINGLE_DIRECTION: return "Single Direction";
                     case SMOOTH: return "Smooth";
                     case SQUARED: return "Squared";
+                    case TRIANGLE: return "Triangle";
+                    case PULSE: return "Pulse";
+                    case DOUBLE: return "Double Line";
+                    case CONTOUR: return "Contour";
                     default: break;
                 }
             }

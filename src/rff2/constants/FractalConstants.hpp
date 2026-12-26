@@ -42,6 +42,8 @@ namespace merutilm::rff2::Constants::Fractal {
     constexpr double MAX_MODULAR_LENGTH = 1e288;
     constexpr size_t MAX_GRADIENT_KEYS = 64;
     constexpr size_t GRADIENT_COLORS = 2048;
+    constexpr uint32_t MAX_STRAND_COUNT = 8;
+    constexpr float MAX_STRAND_BEND = 4;
     // the lowest and the highest pixels are ignored to find how many times the palette is repeated in the image
     constexpr double PALETTE_FADE_TRIM_RATIO = 0.1;
     constexpr double DEFAULT_MIN_LOG_INTERVAL = 0;

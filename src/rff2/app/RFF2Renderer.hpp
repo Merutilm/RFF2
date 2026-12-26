@@ -103,6 +103,7 @@ namespace merutilm::rff2 {
 
         /**
          * Uploads the modular lengths, and reallocates the modular buffer if the number of the channels is changed.
+         * The buffer of the escape points is allocated only if the strands are used.
          * The staging buffers must be filled with the same key.
          */
         void displayModular(const bool filled = true) {
@@ -112,6 +113,13 @@ namespace merutilm::rff2 {
                     pixelIterationBuffer->getWidth(), pixelIterationBuffer->getHeight(),
                     pixelIterationBuffer->getModularChannels());
             descriptorStorage->iteration->setModularLengths(key.lengths);
+
+            const bool useStrand = filled && pixelIterationBuffer->isStrandUsed();
+            updateStagingBuffer |= descriptorStorage->iteration->resetEscapePointBuffer(
+                    pixelIterationBuffer->getWidth(), pixelIterationBuffer->getHeight(), useStrand);
+            descriptorStorage->iteration->setEscapeTransform(useStrand ? pixelIterationBuffer->getEscapeTransform()
+                                                                       : EscapeTransform{});
+
             descriptorStorage->iteration->setIterationUnit(
                     rff_math::log10(pixelIterationBuffer->getPeriodMat().getUnit()),
                     pixelIterationBuffer->getPaletteLayerIteration().getSkippedLoops());
@@ -281,6 +289,19 @@ namespace merutilm::rff2 {
                                                               VK_PIPELINE_STAGE_TRANSFER_BIT,
                                                               VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
                 }
+
+                // the buffer is allocated by displayModular()
+                if (auto &escapeCtx = descriptorStorage->iteration->getEscapePointBuffer();
+                    pixelIterationBuffer->isStrandUsed() &&
+                    escapeCtx.bufferSize == pixelIterationBuffer->getEscapePointBuf().getContext().bufferSize) {
+                    descriptorStorage->iteration->cmdRefreshEscapePoints(
+                            commandBuffer, pixelIterationBuffer->getEscapePointBuf().getContext());
+                    vkh::BarrierUtils::cmdBufferMemoryBarrier(commandBuffer.getCommandBufferHandle(),
+                                                              VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT,
+                                                              escapeCtx.buffer, 0, escapeCtx.bufferSize,
+                                                              VK_PIPELINE_STAGE_TRANSFER_BIT,
+                                                              VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+                }
             }
 
 
@@ -365,20 +386,23 @@ namespace merutilm::rff2 {
                     mfg(SharedImageContextIndices::MF_MAIN_RENDER_DOWNSAMPLED_IMAGE_PRIMARY), VK_IMAGE_LAYOUT_GENERAL,
                     VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
                     VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
-            // [BARRIER] DOWNSAMPLED_PRIMARY
-
-            computeLightRays->cmdLightRays(frameIndex);
-            computeBoxBlur->cmdGaussianBlur(frameIndex, CPCBoxBlur::DESC_INDEX_BLUR_TARGET_BLOOM);
-
-            // [IN] DOWNSAMPLED_PRIMARY
-            // [OUT] DOWNSAMPLED_SECONDARY
-            // [OUT] DOWNSAMPLED_LIGHT_RAYS
-
             vkh::BarrierUtils::cmdSynchronizeImageWriteToRead(
                     commandBuffer.getCommandBufferHandle(),
                     mfg(SharedImageContextIndices::MF_MAIN_RENDER_IMAGE_SECONDARY),
                     VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_ASPECT_COLOR_BIT, 0, 1,
-                    VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+                    VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+                    VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+            // [BARRIER] DOWNSAMPLED_PRIMARY
+            // [BARRIER] SECONDARY
+
+            computeLightRays->cmdLightRays(frameIndex);
+            computeBoxBlur->cmdGaussianBlur(frameIndex, CPCBoxBlur::DESC_INDEX_BLUR_TARGET_BLOOM);
+
+            // [IN] SECONDARY (not masked, light rays)
+            // [IN] DOWNSAMPLED_PRIMARY
+            // [OUT] DOWNSAMPLED_SECONDARY
+            // [OUT] DOWNSAMPLED_LIGHT_RAYS
+
             vkh::BarrierUtils::cmdImageMemoryBarrier(
                     commandBuffer.getCommandBufferHandle(),
                     mfg(SharedImageContextIndices::MF_MAIN_RENDER_DOWNSAMPLED_IMAGE_SECONDARY),
@@ -392,7 +416,6 @@ namespace merutilm::rff2 {
                     VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_ASPECT_COLOR_BIT, 0, 1,
                     VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
 
-            // [BARRIER] SECONDARY
             // [BARRIER] DOWNSAMPLED_SECONDARY
             // [BARRIER] DOWNSAMPLED_LIGHT_RAYS
 

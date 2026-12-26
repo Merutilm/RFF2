@@ -66,6 +66,7 @@ namespace merutilm::rff2::SharedDescriptorTemplate {
         static constexpr uint32_t BINDING_UBO_ITERATION_INFO = 0;
         static constexpr uint32_t BINDING_SSBO_ITERATION_MATRIX = 1;
         static constexpr uint32_t BINDING_SSBO_MODULAR_ITERATION = 2;
+        static constexpr uint32_t BINDING_SSBO_ESCAPE_POINT = 3;
 
         static constexpr uint32_t TARGET_UBO_ITERATION_EXTENT = 0;
         static constexpr uint32_t TARGET_UBO_ITERATION_LOG_MAX = 1;
@@ -93,6 +94,11 @@ namespace merutilm::rff2::SharedDescriptorTemplate {
         static constexpr uint32_t TARGET_UBO_ITERATION_LOG_UNIT = TARGET_UBO_ITERATION_NEXT_STRENGTHS + 1;
         static constexpr uint32_t TARGET_UBO_ITERATION_SKIPPED_LOOPS = TARGET_UBO_ITERATION_LOG_UNIT + 1;
         static constexpr uint32_t TARGET_UBO_ITERATION_EDGE_GLOW_LENGTH = TARGET_UBO_ITERATION_SKIPPED_LOOPS + 1;
+
+        // see EscapeTransform
+        static constexpr uint32_t TARGET_UBO_ITERATION_ESCAPE_CENTER = TARGET_UBO_ITERATION_EDGE_GLOW_LENGTH + 1;
+        static constexpr uint32_t TARGET_UBO_ITERATION_ESCAPE_SCALE = TARGET_UBO_ITERATION_ESCAPE_CENTER + 1;
+        static constexpr uint32_t TARGET_UBO_ITERATION_ESCAPE_BAILOUT = TARGET_UBO_ITERATION_ESCAPE_SCALE + 1;
 
         static constexpr uint32_t TARGET_SSBO_LOG_ITERATION_BUFFER = 0;
 
@@ -126,6 +132,9 @@ namespace merutilm::rff2::SharedDescriptorTemplate {
             infoManager.reserve<double>(TARGET_UBO_ITERATION_LOG_UNIT);
             infoManager.reserve<double>(TARGET_UBO_ITERATION_SKIPPED_LOOPS);
             infoManager.reserve<double>(TARGET_UBO_ITERATION_EDGE_GLOW_LENGTH);
+            infoManager.reserve<glm::vec2>(TARGET_UBO_ITERATION_ESCAPE_CENTER, 8);
+            infoManager.reserve<glm::vec2>(TARGET_UBO_ITERATION_ESCAPE_SCALE, 8);
+            infoManager.reserve<float>(TARGET_UBO_ITERATION_ESCAPE_BAILOUT);
 
             auto bufferManager = vkh::HostDataObjectManager();
             bufferManager.reserveArray<double>(TARGET_SSBO_LOG_ITERATION_BUFFER, 1);
@@ -138,9 +147,13 @@ namespace merutilm::rff2::SharedDescriptorTemplate {
             // all channels are placed consecutively, [channel * width * height + index]
             // dummyBuffer is bound while the modular iteration is not used
             auto modularSSBO = std::make_unique<vkh::ExternShaderStorage>(sharedResource.dummyBuffer);
+
+            // dummyBuffer is bound while the strands are not used
+            auto escapePointSSBO = std::make_unique<vkh::ExternShaderStorage>(sharedResource.dummyBuffer);
             descManager.appendUBO(BINDING_UBO_ITERATION_INFO, STAGE, std::move(ubo));
             descManager.appendSSBO(BINDING_SSBO_ITERATION_MATRIX, STAGE, std::move(ssbo));
             descManager.appendExternSSBO(BINDING_SSBO_MODULAR_ITERATION, STAGE, std::move(modularSSBO));
+            descManager.appendExternSSBO(BINDING_SSBO_ESCAPE_POINT, STAGE, std::move(escapePointSSBO));
 
             managers.emplace_back(std::move(descManager));
         }
@@ -166,9 +179,10 @@ namespace merutilm::rff2::SharedDescriptorTemplate {
         static constexpr uint32_t TARGET_PALETTE_LOG_VISIBLE_END = 9;
         static constexpr uint32_t TARGET_PALETTE_LOG_HIDDEN_BEGIN = 10;
         static constexpr uint32_t TARGET_PALETTE_LOG_HIDDEN_END = 11;
-        static constexpr uint32_t TARGET_PALETTE_LAYERS = 12;
-        static constexpr uint32_t TARGET_PALETTE_INTERIOR = 13;
-        static constexpr uint32_t TARGET_PALETTE_COLORS = 14;
+        static constexpr uint32_t TARGET_PALETTE_STRAND_BEND = 12;
+        static constexpr uint32_t TARGET_PALETTE_LAYERS = 13;
+        static constexpr uint32_t TARGET_PALETTE_INTERIOR = 14;
+        static constexpr uint32_t TARGET_PALETTE_COLORS = 15;
 
         void configure(vkh::Core &core, vkh::SharedResource &sharedResource,
                        std::vector<vkh::DescriptorManager> &managers) override {
@@ -185,6 +199,7 @@ namespace merutilm::rff2::SharedDescriptorTemplate {
             bufferManager.reserve<float>(TARGET_PALETTE_LOG_VISIBLE_END);
             bufferManager.reserve<float>(TARGET_PALETTE_LOG_HIDDEN_BEGIN);
             bufferManager.reserve<float>(TARGET_PALETTE_LOG_HIDDEN_END);
+            bufferManager.reserve<float>(TARGET_PALETTE_STRAND_BEND);
             bufferManager.reserveArray<ShdPaletteLayer>(TARGET_PALETTE_LAYERS, Constants::Fractal::MAX_PALETTE_LAYERS);
             bufferManager.reserve<glm::vec4>(TARGET_PALETTE_INTERIOR, 16);
             bufferManager.reserveArray<glm::vec4>(TARGET_PALETTE_COLORS, 0, 16);
@@ -200,7 +215,8 @@ namespace merutilm::rff2::SharedDescriptorTemplate {
 
     struct DescStripe final : public vkh::DescriptorTemplate {
         static constexpr uint32_t ID = 4;
-        static constexpr VkShaderStageFlags STAGE = VK_SHADER_STAGE_COMPUTE_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
+        static constexpr VkShaderStageFlags STAGE =
+                VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT;
 
         static constexpr uint32_t BINDING_UBO_STRIPE = 0;
 
@@ -212,6 +228,7 @@ namespace merutilm::rff2::SharedDescriptorTemplate {
         static constexpr uint32_t TARGET_STRIPE_ANIMATION_SPEED = 5;
         static constexpr uint32_t TARGET_STRIPE_ITERATION_COLORING = 6;
         static constexpr uint32_t TARGET_STRIPE_LINE_WIDTH = 7;
+        static constexpr uint32_t TARGET_STRIPE_STRAND_BEND = 8;
 
 
         void configure(vkh::Core &core, vkh::SharedResource &sharedResource,
@@ -225,6 +242,7 @@ namespace merutilm::rff2::SharedDescriptorTemplate {
             bufferManager.reserve<float>(TARGET_STRIPE_ANIMATION_SPEED);
             bufferManager.reserve<uint32_t>(TARGET_STRIPE_ITERATION_COLORING);
             bufferManager.reserve<float>(TARGET_STRIPE_LINE_WIDTH);
+            bufferManager.reserve<float>(TARGET_STRIPE_STRAND_BEND);
             auto ubo = std::make_unique<vkh::Uniform>(core, std::move(bufferManager),
                                                       vkh::BufferLocalization::BIDIRECTIONAL, false);
             auto descManager = vkh::DescriptorManager();
@@ -259,6 +277,9 @@ namespace merutilm::rff2::SharedDescriptorTemplate {
         static constexpr uint32_t TARGET_SURFACE_IRIDESCENCE_VARIATION = 16;
         static constexpr uint32_t TARGET_SURFACE_METALLIC_STRENGTH = 17;
         static constexpr uint32_t TARGET_SURFACE_METALLIC_ROUGHNESS = 18;
+        static constexpr uint32_t TARGET_SURFACE_STRAND_RELIEF = 19;
+        static constexpr uint32_t TARGET_SURFACE_STRAND_COUNT = 20;
+        static constexpr uint32_t TARGET_SURFACE_STRAND_DETAIL = 21;
 
 
         void configure(vkh::Core &core, vkh::SharedResource &sharedResource,
@@ -283,6 +304,9 @@ namespace merutilm::rff2::SharedDescriptorTemplate {
             bufferManager.reserve<float>(TARGET_SURFACE_IRIDESCENCE_VARIATION);
             bufferManager.reserve<float>(TARGET_SURFACE_METALLIC_STRENGTH);
             bufferManager.reserve<float>(TARGET_SURFACE_METALLIC_ROUGHNESS);
+            bufferManager.reserve<float>(TARGET_SURFACE_STRAND_RELIEF);
+            bufferManager.reserve<uint32_t>(TARGET_SURFACE_STRAND_COUNT);
+            bufferManager.reserve<float>(TARGET_SURFACE_STRAND_DETAIL);
             auto ubo = std::make_unique<vkh::Uniform>(core, std::move(bufferManager),
                                                       vkh::BufferLocalization::BIDIRECTIONAL, true);
             auto descManager = vkh::DescriptorManager();
@@ -534,15 +558,17 @@ namespace merutilm::rff2::SharedDescriptorTemplate {
 
         static constexpr uint32_t BINDING_UBO_LIGHT_RAYS = 0;
 
-        static constexpr uint32_t TARGET_LIGHT_RAYS_INTENSITY = 0;
-        static constexpr uint32_t TARGET_LIGHT_RAYS_LENGTH = 1;
-        static constexpr uint32_t TARGET_LIGHT_RAYS_DECAY = 2;
-        static constexpr uint32_t TARGET_LIGHT_RAYS_CENTER = 3;
+        static constexpr uint32_t TARGET_LIGHT_RAYS_THRESHOLD = 0;
+        static constexpr uint32_t TARGET_LIGHT_RAYS_INTENSITY = 1;
+        static constexpr uint32_t TARGET_LIGHT_RAYS_LENGTH = 2;
+        static constexpr uint32_t TARGET_LIGHT_RAYS_DECAY = 3;
+        static constexpr uint32_t TARGET_LIGHT_RAYS_CENTER = 4;
 
 
         void configure(vkh::Core &core, vkh::SharedResource &sharedResource,
                        std::vector<vkh::DescriptorManager> &managers) override {
             auto bufferManager = vkh::HostDataObjectManager();
+            bufferManager.reserve<float>(TARGET_LIGHT_RAYS_THRESHOLD);
             bufferManager.reserve<float>(TARGET_LIGHT_RAYS_INTENSITY);
             bufferManager.reserve<float>(TARGET_LIGHT_RAYS_LENGTH);
             bufferManager.reserve<float>(TARGET_LIGHT_RAYS_DECAY);

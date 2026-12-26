@@ -1,3 +1,6 @@
+//
+// Modified by Claude Opus 5.6 on 2026-12-27.
+//
 #version 450
 #include <common.glsl>
 
@@ -21,6 +24,7 @@ layout (location = 1) in vec2 fragTexcoord;
 layout (location = 2) in vec3 fragNormal;
 layout (location = 3) in float fragIterationHi;
 layout (location = 4) in float fragIterationLo;
+layout (location = 5) in float fragStrandHeight;
 
 layout (location = 0) out vec4 color;
 
@@ -36,7 +40,7 @@ void main() {
 
     double iteration = double(fragIterationHi) + double(fragIterationLo);
 
-    float stripe_multiplier = stripe_get_multiplier(iteration);
+    float stripe_multiplier = stripe_get_multiplier(iteration, fragStrandHeight);
 
     color = vec4(fragColor * ((1 - opacity) + opacity * diffuse) * stripe_multiplier, 1);
 }

@@ -14,6 +14,8 @@ layout (set = DESC_STRIPE, binding = 0) uniform StripeUBO {
     float animation_speed;
     uint coloring;
     float line_width;
+    // how much the stripes are bent along the strands, see strand_get_height()
+    float strand_bend;
 } stripe_settings;
 
 #endif

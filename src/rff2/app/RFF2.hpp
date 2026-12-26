@@ -395,10 +395,18 @@ namespace merutilm::rff2 {
         // if it is not used, the modular values are restored from the log-iteration
         const bool useRawIteration =
                 levels > 1 && renderer->pixelIterationBuffer->isUsingModular() && rawIterationSize <= maxSize;
-        computeShaderManager->resetRawIterationBuffer(useRawIteration ? rawIterationSize : 0);
+        computeShaderManager->resetWriteBuffer(computeShaderManager->rawIterationBuffer,
+                                               useRawIteration ? rawIterationSize : 0);
         if constexpr (Mode != ComputeShaderHNREMode::NONE)
             target->setHNREMeta(s.fractal, s.render, *data.perturbator, computeShaderManager->rawIterationBuffer,
                                 commandPool);
+
+        // the iterations of the highest level are counted by the raw iterations, unless it is the only level
+        const VkDeviceSize escapePointSize = pixels * sizeof(glm::uvec2);
+        const bool useEscapePoint = (levels == 1 || useRawIteration) && escapePointSize <= maxSize;
+        computeShaderManager->resetWriteBuffer(computeShaderManager->escapePointBuffer,
+                                               useEscapePoint ? escapePointSize : 0);
+        target->setEscapePointBuffer(computeShaderManager->escapePointBuffer);
 
         // preparing render meta scope
 
@@ -521,16 +529,25 @@ namespace merutilm::rff2 {
         } // batching and checking scope
 
         // the keyframe marked as completed is saved without the remaining pixels, so the iterations are still required
-        if (!useRawIteration ||
-            (state.interruptRequested() && !videoKeyframeProgressInfo.setCurrentframeAsCompleted))
+        if (state.interruptRequested() && !videoKeyframeProgressInfo.setCurrentframeAsCompleted)
             return;
 
-        computeShaderManager->readRawIterationBuffer([&](const std::byte *raw) {
-            const auto *iterations = reinterpret_cast<const itt::ptb *>(raw);
-            const auto *decIterations = reinterpret_cast<const double *>(iterations + pixels * levels);
-            renderer->pixelIterationBuffer->overwriteRawIterations(
-                    {iterations, pixels * levels}, {decIterations, pixels}, stagingData);
-        });
+        if (useRawIteration) {
+            computeShaderManager->readWriteBuffer(
+                    computeShaderManager->rawIterationBuffer, [&](const std::byte *raw) {
+                        const auto *iterations = reinterpret_cast<const itt::ptb *>(raw);
+                        const auto *decIterations = reinterpret_cast<const double *>(iterations + pixels * levels);
+                        renderer->pixelIterationBuffer->overwriteRawIterations(
+                                {iterations, pixels * levels}, {decIterations, pixels}, stagingData);
+                    });
+        }
+        if (useEscapePoint) {
+            computeShaderManager->readWriteBuffer(
+                    computeShaderManager->escapePointBuffer, [&](const std::byte *raw) {
+                        renderer->pixelIterationBuffer->overwriteEscapePoints(
+                                {reinterpret_cast<const glm::uvec2 *>(raw), pixels}, stagingData);
+                    });
+        }
         updateFractalFrame = true;
     }
 
@@ -578,6 +595,7 @@ namespace merutilm::rff2 {
                     palette.autoIntervalCycles = settings.shader.palette.autoIntervalCycles;
                 palette.equalize = settings.shader.palette.equalize;
                 palette.trimRatio = settings.shader.palette.trimRatio;
+                palette.strandBend = settings.shader.palette.strandBend;
                 settings.shader.palette = std::move(palette);
             }
             if constexpr (std::is_base_of_v<Presets::ShaderPresets::StripePreset, P>) {
@@ -585,11 +603,16 @@ namespace merutilm::rff2 {
                 stripe.autoInterval = settings.shader.stripe.autoInterval;
                 stripe.firstIntervalCycles = settings.shader.stripe.firstIntervalCycles;
                 stripe.secondIntervalCycles = settings.shader.stripe.secondIntervalCycles;
+                stripe.strandBend = settings.shader.stripe.strandBend;
                 settings.shader.stripe = stripe;
             }
             if constexpr (std::is_base_of_v<Presets::ShaderPresets::SurfacePreset, P>) {
                 ShdSurfaceSettings surface = preset.genSurface();
                 surface.autoInterval = settings.shader.surface.autoInterval;
+
+                // the strands are not visible if the slope is already vertical
+                if (surface.isStrandUsed())
+                    surface.autoInterval.use = true;
                 settings.shader.surface = surface;
             }
             if constexpr (std::is_base_of_v<Presets::ShaderPresets::EdgeGlowPreset, P>) {

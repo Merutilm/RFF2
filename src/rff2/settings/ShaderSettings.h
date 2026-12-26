@@ -34,5 +34,11 @@ namespace merutilm::rff2 {
             return surface.depth != 0 || edgeGlow.isUsed() || stripe.stripeType == ShdStripeType::CONTOUR ||
                    palette.isFadedByPixel();
         }
+
+        /** Whether the escape points are required. */
+        [[nodiscard]] bool isStrandUsed() const {
+            return surface.isStrandUsed() || palette.strandBend > 0 ||
+                   (stripe.strandBend > 0 && stripe.stripeType != ShdStripeType::NONE);
+        }
     };
 }

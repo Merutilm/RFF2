@@ -65,6 +65,7 @@ void iterate_hnre(uvec2 pixel, bool use_mpa) {
     float prev_distance2 = 0;
     uint batch_iteration = 0;
     uint batch_size = batch_info.batch_size;
+    bool escape_point_required = is_escape_point_required(index);
 
     while (state.status == HS_RUNNING && batch_iteration < batch_size)
     {
@@ -82,6 +83,12 @@ void iterate_hnre(uvec2 pixel, bool use_mpa) {
         NumComplex z = num_complex_add(render_meta.orbit[chain.orbit_offset + compress(state.ref_iteration)], state.dz);
         prev_distance2 = state.distance2;
         state.distance2 = norm2(num_complex_cast(z));
+
+        // the pixel can be rolled back after this, only the first one is recorded
+        if (escape_point_required && state.level == hnre_meta.level_count - 1 && state.distance2 > bailout2) {
+            record_escape_point(index, num_complex_cast(z), uint(state.iteration));
+            escape_point_required = false;
+        }
 
         if (state.distance2 <= bailout2) {
             if (state.ref_iteration == chain.max_ref_iteration || num_lt(max(z), max(state.dz))) {

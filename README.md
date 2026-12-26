@@ -254,10 +254,10 @@ The code and some shaders have been rewritten based on `AI-generated code`.
 
 | | Lines | Ratio |
 |---|---:|---|
-| Implemented by me | 23,921 | `59.8%` of all written lines |
-| Added by AI | 16,088 | `40.2%` of all written lines |
-| Modified by AI | 1,655 | `6.9%` of my lines |
-| Deleted by AI | 2,194 | `9.2%` of my lines |
+| Implemented by me | 23,921 | `57.2%` of all written lines |
+| Added by AI | 17,904 | `42.8%` of all written lines |
+| Modified by AI | 1,677 | `7.0%` of my lines |
+| Deleted by AI | 2,374 | `9.9%` of my lines |
 
 All of the following were implemented with `Claude Opus 5.6`.
 

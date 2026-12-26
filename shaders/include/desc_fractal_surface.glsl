@@ -24,6 +24,9 @@ layout (set = DESC_FRACTAL_SURFACE, binding = 0) uniform FractalSurfaceUBO {
     float iridescence_variation;
     float metallic_strength;
     float metallic_roughness;
+    float strand_relief;
+    uint strand_count;
+    float strand_detail;
 } surface_settings;
 
 #endif

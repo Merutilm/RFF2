@@ -12,14 +12,15 @@ namespace merutilm::rff2 {
     struct ShdSurfacePresets final : Presets::ShaderPresets::SurfacePreset {
         enum class Type : uint32_t {
             DISABLED, HIGH_CONTRAST, REFLECTIVE, TRANSLUCENT, REVERSED, MICRO, NANO, GLOSSY, SOFT_CLAY, DEEP_RELIEF,
-            WATER, GLASS, SOAP_BUBBLE, MOTHER_OF_PEARL, CHROME, BRUSHED_METAL, CERAMIC
+            WATER, GLASS, SOAP_BUBBLE, MOTHER_OF_PEARL, CHROME, BRUSHED_METAL, CERAMIC, SILK,
+            FEATHER
         };
 
         // the order is the same as Type
         static constexpr std::array NAMES = {
             "Disabled", "High Contrast", "Reflective", "Translucent", "Reversed", "Micro", "Nano", "Glossy",
             "Soft Clay", "Deep Relief", "Water", "Glass", "Soap Bubble", "Mother of Pearl", "Chrome", "Brushed Metal",
-            "Ceramic"
+            "Ceramic", "Silk", "Feather"
         };
 
         Type type;

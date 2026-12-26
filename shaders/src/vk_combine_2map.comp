@@ -87,10 +87,11 @@ float get_log_rate_normal(ivec2 iter_coord, ivec2 offset) {
     return palette_get_average_log_rate(gradients, weight);
 }
 
+// The map files do not have the escape points, so the height of the strands is always 0.
 vec3 get_color_normal(double log_iteration, ivec2 iter_coord, ivec2 offset, float scale) {
     vec2 gradient = stripe_is_gradient_used() ? get_gradient_normal(iter_coord, offset) : vec2(GRADIENT_NOT_COMPUTED);
-    return palette_get_color(log_iteration, get_modular_normal(IMC_PALETTE, iter_coord, offset), get_modular_normal(IMC_NEXT_PALETTE, iter_coord, offset), get_log_rate_normal(iter_coord, offset)).rgb
-    * stripe_get_multiplier(log_iteration, get_modular_normal(IMC_STRIPE1, iter_coord, offset), get_modular_normal(IMC_STRIPE2, iter_coord, offset), gradient, scale);
+    return palette_get_color(log_iteration, get_modular_normal(IMC_PALETTE, iter_coord, offset), get_modular_normal(IMC_NEXT_PALETTE, iter_coord, offset), get_log_rate_normal(iter_coord, offset), 0).rgb
+    * stripe_get_multiplier(log_iteration, get_modular_normal(IMC_STRIPE1, iter_coord, offset), get_modular_normal(IMC_STRIPE2, iter_coord, offset), gradient, scale, 0);
 }
 
 float get_log_rate_zoomed(ivec2 iter_coord, ivec2 offset) {
@@ -105,8 +106,8 @@ float get_log_rate_zoomed(ivec2 iter_coord, ivec2 offset) {
 
 vec3 get_color_zoomed(double log_iteration, ivec2 iter_coord, ivec2 offset, float scale) {
     vec2 gradient = stripe_is_gradient_used() ? get_gradient_zoomed(iter_coord, offset) : vec2(GRADIENT_NOT_COMPUTED);
-    return palette_get_color(log_iteration, get_modular_zoomed(IMC_PALETTE, iter_coord, offset), get_modular_zoomed(IMC_NEXT_PALETTE, iter_coord, offset), get_log_rate_zoomed(iter_coord, offset)).rgb
-    * stripe_get_multiplier(log_iteration, get_modular_zoomed(IMC_STRIPE1, iter_coord, offset), get_modular_zoomed(IMC_STRIPE2, iter_coord, offset), gradient, scale);
+    return palette_get_color(log_iteration, get_modular_zoomed(IMC_PALETTE, iter_coord, offset), get_modular_zoomed(IMC_NEXT_PALETTE, iter_coord, offset), get_log_rate_zoomed(iter_coord, offset), 0).rgb
+    * stripe_get_multiplier(log_iteration, get_modular_zoomed(IMC_STRIPE1, iter_coord, offset), get_modular_zoomed(IMC_STRIPE2, iter_coord, offset), gradient, scale, 0);
 }
 
 // The colors of the map pixels which are used by the workgroup.

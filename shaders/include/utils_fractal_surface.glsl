@@ -8,6 +8,7 @@
 #include <common.glsl>
 #include <utils_iteration.glsl>
 #include <utils_grayscale.glsl>
+#include <utils_strand.glsl>
 
 #ifndef UTILS_FRACTAL_SURFACE_INCLUDE
 #define UTILS_FRACTAL_SURFACE_INCLUDE
@@ -44,6 +45,12 @@ vec3 get_normal(
     // clamped to avoid the overflow of normalize()
     float dzDx = clamp(gradient.x * multiplier, -1e18, 1e18);
     float dzDy = clamp(gradient.y * multiplier, -1e18, 1e18);
+
+    // it does not depend on the distance between the iterations, so only the sign of the depth is used
+    vec2 strand = vec2(0);
+    if (m != 0) strand = sign(m) * surface_settings.strand_relief * strand_get_tilt(iter_coord);
+    dzDx += strand.x;
+    dzDy += strand.y;
 
     vec2 uv = vec2(iter_coord) / vec2(iteration_info_settings.extent) + surface_settings.wave_offset;
     float t = float(time_settings.time);
@@ -146,7 +153,7 @@ vec3 surface_get_iridescence(vec3 color, vec3 normal) {
     const vec3 WAVELENGTHS = vec3(650, 532, 450);// in nanometers, red, green and blue
     float azimuth = radians(surface_settings.light_azimuth);
     float tilt = dot(normal.xy, vec2(cos(azimuth), sin(azimuth)));
-    float slope_squared = max(1 - normal.z * normal.z, 0);
+    float slope_squared = max(1 - normal.z * normal.z, 0.0);
 
     float thickness = surface_settings.iridescence_thickness * (1 + surface_settings.iridescence_variation * tilt);
     float distance = 2 * REFRACTION_RATIO * thickness * sqrt(1 - slope_squared / (REFRACTION_RATIO * REFRACTION_RATIO));

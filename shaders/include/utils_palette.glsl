@@ -317,7 +317,8 @@ float palette_get_period_strength(PalettePeriod p, float log_cycles) {
 // period and the position in the longest period
 // log_rate : the result of palette_get_average_log_rate(). All pixels have the same strengths if it is PALETTE_RATE_UNAVAILABLE
 // animation : how many times the shortest period is moved by the animation
-vec4 palette_get_color_at(uint channel, double log_iteration, double modular_iteration, float log_rate, double animation) {
+// strand_height : the result of strand_get_height(). 0 if it is not used
+vec4 palette_get_color_at(uint channel, double log_iteration, double modular_iteration, float log_rate, double animation, float strand_height) {
     uint first = channel == IMC_NEXT_PALETTE ? PALETTE_LAYER_COUNT : 0;
     bool use_rate = log_rate < PALETTE_RATE_UNAVAILABLE;
     bool picked = use_rate && palette_settings.picked_by_pixel == 1 && modular_iteration >= 0
@@ -358,7 +359,9 @@ vec4 palette_get_color_at(uint channel, double log_iteration, double modular_ite
         if (strength > 0) {
             PaletteLayer layer = palette_settings.layers[current.layer];
             double period = picked ? current.ratio : layer.period;
-            double offset = fract(layer.shift) + double(layer.level_offset);
+            // every period is moved by the similar difference of the colors
+            float strand_offset = palette_settings.strand_bend * strand_height * layer.strand_shift;
+            double offset = fract(layer.shift) + double(layer.level_offset) + double(strand_offset);
             vec4 top = palette_get_layer_color(current.layer, (ratio - animation * double(layer.animation_ratio)) / period + offset);
 
             float weight = remained * strength * top.a;
@@ -389,8 +392,8 @@ vec4 palette_get_color_at(uint channel, double log_iteration, double modular_ite
 }
 
 // modular_iteration, next_modular_iteration : see palette_get_color_at(). Single coloring method is already applied.
-// log_rate : see palette_get_color_at()
-vec4 palette_get_color(double log_iteration, double modular_iteration, double next_modular_iteration, float log_rate) {
+// log_rate, strand_height : see palette_get_color_at()
+vec4 palette_get_color(double log_iteration, double modular_iteration, double next_modular_iteration, float log_rate, float strand_height) {
 
     if (log_iteration == 0 || log_iteration >= iteration_info_settings.log_max_value) {
         return palette_settings.interior;
@@ -401,17 +404,17 @@ vec4 palette_get_color(double log_iteration, double modular_iteration, double ne
     double speed_interval = use_interval ? iteration_info_settings.auto_intervals[IMC_PALETTE].len : double(palette_settings.interval);
     double animation = double(time_settings.time * palette_settings.animation_speed / speed_interval);
 
-    vec4 color = palette_get_color_at(IMC_PALETTE, log_iteration, modular_iteration, log_rate, animation);
+    vec4 color = palette_get_color_at(IMC_PALETTE, log_iteration, modular_iteration, log_rate, animation, strand_height);
     // the colors are mixed instead of the ratios, because all colors between them would be displayed
     float next_ratio = float(iteration_info_settings.next_palette_ratio);
     if (next_ratio > 0 && is_auto_interval_used(IMC_NEXT_PALETTE)) {
-        color = mix(color, palette_get_color_at(IMC_NEXT_PALETTE, log_iteration, next_modular_iteration, log_rate, animation), next_ratio);
+        color = mix(color, palette_get_color_at(IMC_NEXT_PALETTE, log_iteration, next_modular_iteration, log_rate, animation, strand_height), next_ratio);
     }
 
     return color;
 }
 
-vec4 palette_get_color(double log_iteration, ivec2 iter_coord) {
+vec4 palette_get_color(double log_iteration, ivec2 iter_coord, float strand_height) {
     float log_rate = PALETTE_RATE_UNAVAILABLE;
     if (palette_is_rate_used()) {
         float weight = palette_get_center_weight(iter_coord, ivec2(0));
@@ -424,7 +427,7 @@ vec4 palette_get_color(double log_iteration, ivec2 iter_coord) {
         log_rate = palette_get_average_log_rate(gradients, weight);
     }
 
-    return palette_get_color(log_iteration, get_modular_iteration(IMC_PALETTE, iter_coord), 0, log_rate);
+    return palette_get_color(log_iteration, get_modular_iteration(IMC_PALETTE, iter_coord), 0, log_rate, strand_height);
 }
 
 #endif

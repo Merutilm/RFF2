@@ -18,6 +18,7 @@ namespace merutilm::rff2 {
         static constexpr uint32_t SET_SMOOTH_ZOOM = 4;
         static constexpr uint32_t SET_SNAPSHOT = 5;
         static constexpr uint32_t BINDING_SNAPSHOT_SAMPLER = 0;
+        static constexpr uint32_t SET_SURFACE = 6;
 
         static constexpr uint32_t SPECIALIZATION_PERTURBATION_MAIN_ITERATOR = 0;
 

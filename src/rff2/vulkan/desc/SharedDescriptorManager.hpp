@@ -7,6 +7,7 @@
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 #include "../../algorithm/AutoInterval.hpp"
+#include "../../algorithm/EscapePoint.hpp"
 #include "../../algorithm/IterationDistribution.hpp"
 #include "../../settings/Settings.h"
 #include "SharedDescriptorTemplate.hpp"
@@ -68,6 +69,7 @@ namespace merutilm::rff2::SharedDescriptorManager {
     private:
         const vkh::BufferContext dummyBuffer;
         vkh::BufferContext modularBuffer = {};
+        vkh::BufferContext escapePointBuffer = {};
         AutoIntervals autoIntervals = {};
         std::array<double, MODULAR_CHANNELS> autoIntervalPhases = {};
         std::vector<float> paletteStrengths = {};
@@ -76,7 +78,11 @@ namespace merutilm::rff2::SharedDescriptorManager {
         explicit DescManagerIteration(vkh::WindowContext &wc, vkh::Descriptor &desc) :
             DescriptorTemplateManager(wc, desc), dummyBuffer(getModularStorage().context) {}
 
-        ~DescManagerIteration() { destroyModularBuffer(); }
+        ~DescManagerIteration() {
+            using namespace SharedDescriptorTemplate;
+            destroyExternBuffer(modularBuffer, DescIteration::BINDING_SSBO_MODULAR_ITERATION);
+            destroyExternBuffer(escapePointBuffer, DescIteration::BINDING_SSBO_ESCAPE_POINT);
+        }
 
         DescManagerIteration(const DescManagerIteration &) = delete;
         DescManagerIteration &operator=(const DescManagerIteration &) = delete;
@@ -96,10 +102,19 @@ namespace merutilm::rff2::SharedDescriptorManager {
                             &region);
         }
 
+        void cmdRefreshEscapePoints(const vkh::CommandBuffer &commandBuffer, const vkh::BufferContext &src) const {
+            vkh::BufferImageContextUtils::cmdCopyBuffer(commandBuffer, src, getEscapePointBuffer());
+        }
+
         [[nodiscard]] const vkh::BufferContext &getModularIterationBuffer() const {
             return getModularStorage().context;
         }
 
+        /** The dummy buffer is returned if the strands are not used. */
+        [[nodiscard]] const vkh::BufferContext &getEscapePointBuffer() const {
+            using namespace SharedDescriptorTemplate;
+            return getExternStorage(DescIteration::BINDING_SSBO_ESCAPE_POINT).context;
+        }
 
         [[nodiscard]] const vkh::BufferContext &getResultIterationBuffer() const {
             using namespace SharedDescriptorTemplate;
@@ -147,19 +162,30 @@ namespace merutilm::rff2::SharedDescriptorManager {
         bool resetModularBuffer(const uint32_t width, const uint32_t height, const size_t channels) {
             using namespace SharedDescriptorTemplate;
             const VkDeviceSize size = static_cast<VkDeviceSize>(width) * height * channels * sizeof(double);
-            if (modularBuffer.bufferSize == size) return false;
+            return resetExternBuffer(modularBuffer, DescIteration::BINDING_SSBO_MODULAR_ITERATION, size);
+        }
 
-            destroyModularBuffer();
-            if (size > 0) {
-                modularBuffer = vkh::BufferContext::createContext(
-                        wc.core, {.size = size,
-                                  .usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT |
-                                           VK_BUFFER_USAGE_TRANSFER_DST_BIT,
-                                  .properties = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT});
-                getModularStorage().context = modularBuffer;
-            }
-            writeBinding(DescIteration::BINDING_SSBO_MODULAR_ITERATION);
-            return true;
+        /**
+         * The dummy buffer is bound if the strands are not used.
+         * @return true if the buffer is reallocated, all escape points must be uploaded again
+         */
+        bool resetEscapePointBuffer(const uint32_t width, const uint32_t height, const bool used) {
+            using namespace SharedDescriptorTemplate;
+            const VkDeviceSize size = used ? static_cast<VkDeviceSize>(width) * height * sizeof(glm::uvec2) : 0;
+            return resetExternBuffer(escapePointBuffer, DescIteration::BINDING_SSBO_ESCAPE_POINT, size);
+        }
+
+        /** The strands are not displayed if the transform is unavailable. */
+        void setEscapeTransform(const EscapeTransform &transform) const {
+            using namespace SharedDescriptorTemplate;
+            auto &iterUBO = desc.get<vkh::Uniform>(0, DescIteration::BINDING_UBO_ITERATION_INFO);
+            auto &iterUBOHost = iterUBO.getHostObject();
+            iterUBOHost.set<glm::vec2>(DescIteration::TARGET_UBO_ITERATION_ESCAPE_CENTER, transform.center);
+            iterUBOHost.set<glm::vec2>(DescIteration::TARGET_UBO_ITERATION_ESCAPE_SCALE, transform.scale);
+            iterUBOHost.set<float>(DescIteration::TARGET_UBO_ITERATION_ESCAPE_BAILOUT, transform.bailout);
+            iterUBO.update(DescIteration::TARGET_UBO_ITERATION_ESCAPE_CENTER);
+            iterUBO.update(DescIteration::TARGET_UBO_ITERATION_ESCAPE_SCALE);
+            iterUBO.update(DescIteration::TARGET_UBO_ITERATION_ESCAPE_BAILOUT);
         }
 
         /** The shader uses the modular iterations only if the length is the same as its own setting. */
@@ -308,15 +334,39 @@ namespace merutilm::rff2::SharedDescriptorManager {
 
         [[nodiscard]] vkh::ExternShaderStorage &getModularStorage() const {
             using namespace SharedDescriptorTemplate;
-            return desc.get<vkh::ExternShaderStorage>(0, DescIteration::BINDING_SSBO_MODULAR_ITERATION);
+            return getExternStorage(DescIteration::BINDING_SSBO_MODULAR_ITERATION);
         }
 
-        void destroyModularBuffer() {
-            if (modularBuffer.buffer == VK_NULL_HANDLE) return;
+        [[nodiscard]] vkh::ExternShaderStorage &getExternStorage(const uint32_t binding) const {
+            return desc.get<vkh::ExternShaderStorage>(0, binding);
+        }
+
+        /**
+         * The dummy buffer is bound if the size is 0.
+         * @return true if the buffer is reallocated
+         */
+        bool resetExternBuffer(vkh::BufferContext &buffer, const uint32_t binding, const VkDeviceSize size) const {
+            if (buffer.bufferSize == size) return false;
+
+            destroyExternBuffer(buffer, binding);
+            if (size > 0) {
+                buffer = vkh::BufferContext::createContext(
+                        wc.core, {.size = size,
+                                  .usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT |
+                                           VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+                                  .properties = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT});
+                getExternStorage(binding).context = buffer;
+            }
+            writeBinding(binding);
+            return true;
+        }
+
+        void destroyExternBuffer(vkh::BufferContext &buffer, const uint32_t binding) const {
+            if (buffer.buffer == VK_NULL_HANDLE) return;
             wc.core.getLogicalDevice().waitDeviceIdle();
-            getModularStorage().context = dummyBuffer;
-            vkh::BufferContext::destroyContext(wc.core, modularBuffer);
-            modularBuffer = {};
+            getExternStorage(binding).context = dummyBuffer;
+            vkh::BufferContext::destroyContext(wc.core, buffer);
+            buffer = {};
         }
 
         void writeBinding(const uint32_t binding) const {
@@ -342,6 +392,10 @@ namespace merutilm::rff2::SharedDescriptorManager {
                 // the powers of the same level are consecutive
                 const bool shared = i > 0 && layers[i].level == layers[i - 1].level;
                 layers[i].averageColor = shared ? layers[i - 1].averageColor : palette.calcAverageColor(layers[i].level);
+
+                // it is slow if there are many colors, so it is skipped if it is not used
+                if (palette.strandBend > 0)
+                    layers[i].strandShift = shared ? layers[i - 1].strandShift : palette.calcStrandShift(layers[i].level);
             }
 
             paletteSSBOHost.set<uint32_t>(DescPalette::TARGET_PALETTE_LAYER_COUNT, static_cast<uint32_t>(layers.size()));
@@ -360,6 +414,7 @@ namespace merutilm::rff2::SharedDescriptorManager {
             paletteSSBOHost.set<float>(DescPalette::TARGET_PALETTE_LOG_VISIBLE_END, std::log10(palette.visibleEnd));
             paletteSSBOHost.set<float>(DescPalette::TARGET_PALETTE_LOG_HIDDEN_BEGIN, std::log10(palette.hiddenBegin));
             paletteSSBOHost.set<float>(DescPalette::TARGET_PALETTE_LOG_HIDDEN_END, std::log10(palette.hiddenEnd));
+            paletteSSBOHost.set<float>(DescPalette::TARGET_PALETTE_STRAND_BEND, palette.strandBend);
             paletteSSBOHost.set<glm::vec4>(DescPalette::TARGET_PALETTE_INTERIOR, palette.interiorColor);
             paletteSSBOHost.resizeArray<glm::vec4>(DescPalette::TARGET_PALETTE_COLORS, paletteLength);
             paletteSSBOHost.set<glm::vec4>(DescPalette::TARGET_PALETTE_COLORS, palette.colors);
@@ -389,6 +444,7 @@ namespace merutilm::rff2::SharedDescriptorManager {
             stripeUBOHost.set(DescStripe::TARGET_STRIPE_ANIMATION_SPEED, stripe.animationSpeed);
             stripeUBOHost.set(DescStripe::TARGET_STRIPE_ITERATION_COLORING, stripe.iterationColoring);
             stripeUBOHost.set(DescStripe::TARGET_STRIPE_LINE_WIDTH, stripe.lineWidth);
+            stripeUBOHost.set(DescStripe::TARGET_STRIPE_STRAND_BEND, stripe.strandBend);
             stripeUBO.update();
         }
     };
@@ -418,6 +474,9 @@ namespace merutilm::rff2::SharedDescriptorManager {
             surfaceUBOHost.set<float>(DescFractalSurface::TARGET_SURFACE_IRIDESCENCE_VARIATION, surface.iridescenceVariation);
             surfaceUBOHost.set<float>(DescFractalSurface::TARGET_SURFACE_METALLIC_STRENGTH, surface.metallicStrength);
             surfaceUBOHost.set<float>(DescFractalSurface::TARGET_SURFACE_METALLIC_ROUGHNESS, surface.metallicRoughness);
+            surfaceUBOHost.set<float>(DescFractalSurface::TARGET_SURFACE_STRAND_RELIEF, surface.strandRelief);
+            surfaceUBOHost.set<uint32_t>(DescFractalSurface::TARGET_SURFACE_STRAND_COUNT, surface.strandCount);
+            surfaceUBOHost.set<float>(DescFractalSurface::TARGET_SURFACE_STRAND_DETAIL, surface.strandDetail);
             surfaceUBO.updateMF(frameIndex);
         }
     };
@@ -495,6 +554,7 @@ namespace merutilm::rff2::SharedDescriptorManager {
             using namespace SharedDescriptorTemplate;
             auto &lightRaysUBO = desc.get<vkh::Uniform>(0, DescLightRays::BINDING_UBO_LIGHT_RAYS);
             auto &lightRaysUBOHost = lightRaysUBO.getHostObject();
+            lightRaysUBOHost.set<float>(DescLightRays::TARGET_LIGHT_RAYS_THRESHOLD, lightRays.threshold);
             lightRaysUBOHost.set<float>(DescLightRays::TARGET_LIGHT_RAYS_INTENSITY, lightRays.intensity);
             lightRaysUBOHost.set<float>(DescLightRays::TARGET_LIGHT_RAYS_LENGTH, lightRays.length);
             lightRaysUBOHost.set<float>(DescLightRays::TARGET_LIGHT_RAYS_DECAY, lightRays.decay);

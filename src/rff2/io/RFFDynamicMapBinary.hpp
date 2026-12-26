@@ -42,12 +42,6 @@ namespace merutilm::rff2 {
 
         /** Everything is lossless, but it is compressed. (see BytePlaneCodec, PixelDictionary) */
         void write(std::ofstream &out) const;
-
-    private:
-        /** Reads the rest of the file after logMaxIteration, version >= 13. */
-        [[nodiscard]] static RFFDynamicMapBinary readCompressed(std::ifstream &in, double logZoom, dex period,
-                                                                double logMaxIteration, uint32_t width,
-                                                                uint32_t height);
     };
 
 }

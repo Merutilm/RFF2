@@ -10,12 +10,26 @@
 #ifndef UTILS_STRIPE_INCLUDE
 #define UTILS_STRIPE_INCLUDE
 
+double stripe_get_length(uint channel, float interval) {
+    return is_auto_interval_used(channel) ? iteration_info_settings.auto_intervals[channel].len : double(interval);
+}
+
+// How many iterations the stripes are moved by the strands. Both intervals are moved together, to keep their lines overlapped.
+// strand_height : the result of strand_get_height(). 0 if it is not used
+double stripe_get_strand_shift(float strand_height) {
+    float bend = stripe_settings.strand_bend * strand_height;
+    if (bend == 0) return 0;
+
+    return double(bend) * stripe_get_length(IMC_STRIPE1, stripe_settings.first_interval);
+}
+
 // modular : the remainder of the iteration divided by the modular length of the channel
+// strand_shift : the result of stripe_get_strand_shift()
 // returns the position in the single stripe, 0 to 1
-float stripe_get_ratio(uint channel, double log_iteration, double modular, float interval, bool allow_modular) {
+float stripe_get_ratio(uint channel, double log_iteration, double modular, float interval, bool allow_modular, double strand_shift) {
     bool use_modular = allow_modular && is_escaped(log_iteration) && is_modular_matched(channel, stripe_settings.coloring, interval);
     double iteration = use_modular ? modular : convert_iteration(log_iteration, stripe_settings.coloring);
-    double offset = stripe_settings.offset + stripe_settings.animation_speed * time_settings.time;
+    double offset = stripe_settings.offset + stripe_settings.animation_speed * time_settings.time - strand_shift;
 
     if (is_auto_interval_used(channel)) {
         double start = get_auto_start(channel, stripe_settings.coloring, use_modular);
@@ -42,8 +56,7 @@ float stripe_get_pixel_rate(uint channel, double log_iteration, vec2 gradient, f
     if (!is_gradient_computed(gradient)) return 0;
 
     // The interval is converted to the unit of the iteration, n. The derivatives of sqrt(n) and log10(n) are used.
-    double len = is_auto_interval_used(channel) ? iteration_info_settings.auto_intervals[channel].len : double(interval);
-    double log_len = log10(len);
+    double log_len = log10(stripe_get_length(channel, interval));
     switch (stripe_settings.coloring) {
         case ICM_SQUARE_ROOT:
             log_len += log_iteration * 0.5lf + log10(2.0lf);
@@ -76,12 +89,14 @@ float stripe_get_contour(float ratio, float pixel_rate, float line_width) {
 // modular1, modular2 : the remainder of the iteration divided by stripe1_length and stripe2_length
 // gradient : used only if stripe_is_gradient_used(), see get_encoded_gradient()
 // scale : how much the map is magnified
-float stripe_get_multiplier(double iteration, double modular1, double modular2, bool allow_modular, vec2 gradient, float scale){
+// strand_height : see stripe_get_strand_shift()
+float stripe_get_multiplier(double iteration, double modular1, double modular2, bool allow_modular, vec2 gradient, float scale, float strand_height){
 
     if(stripe_settings.type == ST_NONE) return 1;
 
-    float rat1 = stripe_get_ratio(IMC_STRIPE1, iteration, modular1, stripe_settings.first_interval, allow_modular);
-    float rat2 = stripe_get_ratio(IMC_STRIPE2, iteration, modular2, stripe_settings.second_interval, allow_modular);
+    double strand_shift = stripe_get_strand_shift(strand_height);
+    float rat1 = stripe_get_ratio(IMC_STRIPE1, iteration, modular1, stripe_settings.first_interval, allow_modular, strand_shift);
+    float rat2 = stripe_get_ratio(IMC_STRIPE2, iteration, modular2, stripe_settings.second_interval, allow_modular, strand_shift);
     float black;
 
     switch (stripe_settings.type) {
@@ -124,12 +139,12 @@ float stripe_get_multiplier(double iteration, double modular1, double modular2, 
     return 1 - black * stripe_settings.opacity;
 }
 
-float stripe_get_multiplier(double iteration, double modular1, double modular2, vec2 gradient, float scale){
-    return stripe_get_multiplier(iteration, modular1, modular2, true, gradient, scale);
+float stripe_get_multiplier(double iteration, double modular1, double modular2, vec2 gradient, float scale, float strand_height){
+    return stripe_get_multiplier(iteration, modular1, modular2, true, gradient, scale, strand_height);
 }
 
-float stripe_get_multiplier(double iteration){
-    return stripe_get_multiplier(iteration, 0, 0, false, vec2(GRADIENT_NOT_COMPUTED), 1);
+float stripe_get_multiplier(double iteration, float strand_height){
+    return stripe_get_multiplier(iteration, 0, 0, false, vec2(GRADIENT_NOT_COMPUTED), 1, strand_height);
 }
 
 #endif

@@ -12,6 +12,7 @@
 #include <utils_perturbation.glsl>
 #include <utils_interior.glsl>
 #include <utils_mpa.glsl>
+#include <utils_escape_point_record.glsl>
 
 // processes a batch of the pixel
 void iterate(uvec2 pixel, bool use_mpa) {
@@ -79,6 +80,7 @@ void iterate(uvec2 pixel, bool use_mpa) {
             float ratio = get_exterior_double_value_iteration_ratio(sqrt(prev_distance2), sqrt(state.distance2));
             iteration_settings.log_iterations[index] = log10(double(state.iteration) + ratio);
             batch_result_data.completed[index] = CSPR_COMPLETED;
+            if (is_escape_point_required(index)) record_escape_point(index, num_complex_cast(z), uint(state.iteration));
             return;
         }
     }

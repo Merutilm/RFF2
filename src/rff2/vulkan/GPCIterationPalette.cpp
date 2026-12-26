@@ -93,5 +93,6 @@ namespace merutilm::rff2 {
         appendDescriptor<DescBatchResult>(SET_BATCH_RESULT, descriptors);
         appendDescriptor<DescSmoothZoom>(SET_SMOOTH_ZOOM, descriptors);
         appendUniqueDescriptor(SET_SNAPSHOT, descriptors, std::move(snapshotManager));
+        appendDescriptor<DescFractalSurface>(SET_SURFACE, descriptors);
     }
 } // namespace merutilm::rff2

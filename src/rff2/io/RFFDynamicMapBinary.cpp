@@ -5,20 +5,24 @@
 
 #include "RFFDynamicMapBinary.hpp"
 
-#include <algorithm>
+#include <array>
 #include <filesystem>
 #include <fstream>
 #include <span>
 
 #include "../app/IOUtilities.h"
 #include "../constants/Constants.hpp"
-#include "../parallel/ParallelRange.hpp"
 #include "BytePlaneCodec.hpp"
 #include "PixelDictionary.hpp"
+#include "loader/rfm/RFMLoader.hpp"
+#include "loader/rfm/RFMLoaderV0.hpp"
+#include "loader/rfm/RFMLoaderV12.hpp"
+#include "loader/rfm/RFMLoaderV4.hpp"
+#include "loader/rfm/RFMLoaderV6.hpp"
+#include "loader/rfm/RFMLoaderV8.hpp"
+#include "loader/rfm/RFMLoaderV9.hpp"
 
 namespace merutilm::rff2 {
-
-    constexpr static uint32_t MAX_LEVELS = 4096;
 
     inline const RFFDynamicMapBinary RFFDynamicMapBinary::DEFAULT =
             RFFDynamicMapBinary(0, dex(0), 0, std::vector<double>(), 0, 0);
@@ -40,96 +44,18 @@ namespace merutilm::rff2 {
 
 
     RFFDynamicMapBinary RFFDynamicMapBinary::read(std::ifstream &in) {
+        static constexpr std::array OLDER_LOADERS = {
+                RFFLoaderEntry{0, &RFMLoaderV0::load}, RFFLoaderEntry{4, &RFMLoaderV4::load},
+                RFFLoaderEntry{6, &RFMLoaderV6::load}, RFFLoaderEntry{8, &RFMLoaderV8::load},
+                RFFLoaderEntry{9, &RFMLoaderV9::load}, RFFLoaderEntry{12, &RFMLoaderV12::load}};
 
-        uint32_t wh = 0;
-        const uint32_t version = readVersion(in, reinterpret_cast<std::byte *>(&wh));
+        const RFFHeader header = readHeader(in);
+        const auto load = findLoader(header.version, OLDER_LOADERS, &RFMLoader::load);
 
-        uint32_t w;
-        uint32_t h;
-        double lz;
-        if (version == 0) {
-            w = static_cast<uint16_t>(wh & 0xffffU);
-            h = static_cast<uint16_t>((wh >> 16u) & 0xffffU);
-            float z;
-            IOUtilities::readAndDecode(in, &z);
-            lz = z;
-        } else if (version <= 8){
-            uint16_t w16;
-            uint16_t h16;
-            IOUtilities::readAndDecode(in, &w16);
-            IOUtilities::readAndDecode(in, &h16);
-            IOUtilities::readAndDecode(in, &lz);
-            w = w16;
-            h = h16;
-        } else {
-            IOUtilities::readAndDecode(in, &w);
-            IOUtilities::readAndDecode(in, &h);
-            IOUtilities::readAndDecode(in, &lz);
-        }
-
-        dex p(0);
-        double lm(0);
-
-        if (version <= 4) {
-            uint64_t p64;
-            uint64_t m64;
-            IOUtilities::readAndDecode(in, &p64);
-            IOUtilities::readAndDecode(in, &m64);
-            p = dex(p64);
-            lm = std::log10(static_cast<double>(m64));
-        } else if (version <= 6) {
-            uint64_t pSize = 0;
-            uint64_t mSize = 0;
-            itt::uint128_t p1;
-            itt::uint128_t m1;
-            IOUtilities::readAndDecode(in, &pSize);
-            IOUtilities::readAndDecode(in, &p1);
-            IOUtilities::readAndDecode(in, &mSize);
-            IOUtilities::readAndDecode(in, &m1);
-            p = dex(p1);
-            lm = std::log10(static_cast<double>(m1));
-        } else {
-            IOUtilities::readAndDecode(in, &p);
-            IOUtilities::readAndDecode(in, &lm);
-        }
-
-        if (version >= 13)
-            return readCompressed(in, lz, p, lm, w, h);
-
-        auto i = std::vector<double>(w * h);
-        IOUtilities::readAndDecode(in, &i);
-
-        if (version <= 6) {
-            for (size_t j = 0; j < i.size(); ++j) {
-                i[j] = std::log10(i[j]);
-            }
-        }
-
-        if (version >= 10) {
-            uint32_t levels = 0;
-            IOUtilities::readAndDecode(in, &levels);
-            // a level at least doubles the period, so the larger one is a corrupted file
-            if (in.good() && levels > 0 && levels <= MAX_LEVELS) {
-                std::vector<itt::ref> rawMat(HNREPeriodMat::offset(levels));
-                std::vector<itt::ptb> iterations(i.size() * levels);
-                std::vector<double> decIterations(i.size());
-                IOUtilities::readAndDecode(in, &rawMat);
-                IOUtilities::readAndDecode(in, &iterations);
-                IOUtilities::readAndDecode(in, &decIterations);
-                if (in.good()) {
-                    return RFFDynamicMapBinary{lz,
-                                               p,
-                                               lm,
-                                               std::move(i),
-                                               w,
-                                               h,
-                                               HNREPeriodMat(std::move(rawMat), levels),
-                                               std::move(iterations),
-                                               std::move(decIterations)};
-                }
-            }
-        }
-        return RFFDynamicMapBinary{lz, p, lm, std::move(i), w, h};
+        RFFDynamicMapBinary map = DEFAULT;
+        if (!load(in, header, map))
+            return DEFAULT;
+        return map;
     }
 
     RFFDynamicMapBinary RFFDynamicMapBinary::readByID(const std::filesystem::path &dir, const uint32_t id) {
@@ -172,76 +98,6 @@ namespace merutilm::rff2 {
             IOUtilities::encodeAndWrite(out, static_cast<uint64_t>(plane.size()));
             IOUtilities::encodeAndWrite(out, reinterpret_cast<const char *>(plane.data()), plane.size());
         }
-    }
-
-    RFFDynamicMapBinary RFFDynamicMapBinary::readCompressed(std::ifstream &in, const double logZoom, const dex period,
-                                                            const double logMaxIteration, const uint32_t width,
-                                                            const uint32_t height) {
-        const size_t len = static_cast<size_t>(width) * height;
-        uint32_t levels = 0;
-        uint64_t distinctPixels = 0;
-        IOUtilities::readAndDecode(in, &levels);
-        if (!in.good() || levels > MAX_LEVELS)
-            return DEFAULT;
-
-        std::vector<itt::ref> rawMat(HNREPeriodMat::offset(levels));
-        if (levels > 0) {
-            IOUtilities::readAndDecode(in, &rawMat);
-            IOUtilities::readAndDecode(in, &distinctPixels);
-        }
-        if (!in.good() || distinctPixels > len)
-            return DEFAULT;
-
-        const auto position = in.tellg();
-        in.seekg(0, std::ios::end);
-        auto remained = static_cast<uint64_t>(in.tellg() - position);
-        in.seekg(position);
-
-        // log-iterations, references, the iterations of each level, and the decimal
-        std::vector<BytePlaneCodec::Plane> planes((levels > 0 ? levels + 3 : 1) * BytePlaneCodec::PLANES_PER_ARRAY);
-        for (BytePlaneCodec::Plane &plane: planes) {
-            uint64_t size = 0;
-            IOUtilities::readAndDecode(in, &size);
-            if (!in.good() || size > remained)
-                return DEFAULT;
-            plane.resize(size);
-            IOUtilities::readAndDecode(in, size, reinterpret_cast<char *>(plane.data()));
-            remained -= size;
-        }
-        const size_t imagePlanes = std::min(planes.size(), 2 * BytePlaneCodec::PLANES_PER_ARRAY);
-        if (!in.good() || !BytePlaneCodec::isSizeMatched(std::span(planes).first(imagePlanes), len, width))
-            return DEFAULT;
-
-        auto logIterations = ParallelRange::createArray<double>(len);
-        PixelDictionary dictionary;
-        std::vector arrays = {std::as_writable_bytes(std::span(logIterations))};
-        if (levels > 0) {
-            dictionary.references = ParallelRange::createArray<uint64_t>(len);
-            dictionary.columns.resize(levels + 1);
-            arrays.push_back(std::as_writable_bytes(std::span(dictionary.references)));
-            for (std::vector<uint64_t> &column: dictionary.columns) {
-                column = ParallelRange::createArray<uint64_t>(distinctPixels);
-                arrays.push_back(std::as_writable_bytes(std::span(column)));
-            }
-        }
-        if (!BytePlaneCodec::decode(planes, arrays, width))
-            return DEFAULT;
-        if (levels == 0)
-            return RFFDynamicMapBinary{logZoom, period, logMaxIteration, std::move(logIterations), width, height};
-
-        auto iterations = ParallelRange::createArray<itt::ptb>(len * levels);
-        auto decIterations = ParallelRange::createArray<double>(len);
-        if (!dictionary.restore(iterations, decIterations))
-            return DEFAULT;
-        return RFFDynamicMapBinary{logZoom,
-                                   period,
-                                   logMaxIteration,
-                                   std::move(logIterations),
-                                   width,
-                                   height,
-                                   HNREPeriodMat(std::move(rawMat), levels),
-                                   std::move(iterations),
-                                   std::move(decIterations)};
     }
 
 } // namespace merutilm::rff2

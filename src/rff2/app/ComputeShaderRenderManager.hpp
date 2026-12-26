@@ -28,6 +28,9 @@ namespace merutilm::rff2 {
         /** The iterations of each level, empty if it is not required. */
         vkh::BufferContext rawIterationBuffer = {};
 
+        /** The escape points of the pixels, empty if it is not required. See EscapePoint */
+        vkh::BufferContext escapePointBuffer = {};
+
         explicit ComputeShaderRenderManager(vkh::WindowContext & wc) : WindowContextHandler(wc){
             ComputeShaderRenderManager::init();
         }
@@ -72,18 +75,19 @@ namespace merutilm::rff2 {
 
         /**
          * Allocates the buffer and fills it with zero.
+         * @param buffer rawIterationBuffer or escapePointBuffer
          * @param size 0 to release the memory
          */
-        void resetRawIterationBuffer(const VkDeviceSize size) {
-            if (rawIterationBuffer.bufferSize != size) {
-                vkh::BufferContext::destroyContext(wc.core, rawIterationBuffer);
-                rawIterationBuffer = {};
+        void resetWriteBuffer(vkh::BufferContext &buffer, const VkDeviceSize size) const {
+            if (buffer.bufferSize != size) {
+                vkh::BufferContext::destroyContext(wc.core, buffer);
+                buffer = {};
             }
             if (size == 0)
                 return;
 
-            if (rawIterationBuffer.bufferSize == 0) {
-                rawIterationBuffer = vkh::BufferContext::createContext(
+            if (buffer.bufferSize == 0) {
+                buffer = vkh::BufferContext::createContext(
                         wc.core, {.size = size,
                                   .usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT |
                                            VK_BUFFER_USAGE_TRANSFER_DST_BIT,
@@ -93,16 +97,16 @@ namespace merutilm::rff2 {
             {
                 const auto cex = vkh::ScopedNewCommandBufferExecutor(wc.core, *commandPool);
                 vkh::BufferImageContextUtils::cmdClearBuffer(cex.getCommandBuffer().getCommandBufferHandle(),
-                                                             rawIterationBuffer);
+                                                             buffer);
             }
             wc.core.getLogicalDevice().waitDeviceIdle();
         }
 
         /** Copies the buffer to the temporary memory which is fast to read, and passes it to the reader. */
         template<std::invocable<const std::byte *> F>
-        void readRawIterationBuffer(F &&reader) {
+        void readWriteBuffer(const vkh::BufferContext &buffer, F &&reader) const {
             vkh::BufferContext dstBuffer = vkh::BufferContext::createContext(
-                    wc.core, {.size = rawIterationBuffer.bufferSize,
+                    wc.core, {.size = buffer.bufferSize,
                               .usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT,
                               .properties = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT |
                                             VK_MEMORY_PROPERTY_HOST_CACHED_BIT});
@@ -112,9 +116,9 @@ namespace merutilm::rff2 {
                 const auto cex = vkh::ScopedNewCommandBufferExecutor(wc.core, *commandPool);
                 vkh::BarrierUtils::cmdBufferMemoryBarrier(
                         cex.getCommandBuffer().getCommandBufferHandle(), VK_ACCESS_SHADER_WRITE_BIT,
-                        VK_ACCESS_TRANSFER_READ_BIT, rawIterationBuffer.buffer, 0, rawIterationBuffer.bufferSize,
+                        VK_ACCESS_TRANSFER_READ_BIT, buffer.buffer, 0, buffer.bufferSize,
                         VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
-                vkh::BufferImageContextUtils::cmdCopyBuffer(cex.getCommandBuffer(), rawIterationBuffer, dstBuffer);
+                vkh::BufferImageContextUtils::cmdCopyBuffer(cex.getCommandBuffer(), buffer, dstBuffer);
             }
             wc.core.getLogicalDevice().waitDeviceIdle();
 
@@ -135,7 +139,8 @@ namespace merutilm::rff2 {
                 vkh::BufferContext::destroyContext(wc.core, dstBatchBuffer);
                 vkh::BufferContext::destroyContext(wc.core, dstIterBuffer);
             }
-            resetRawIterationBuffer(0);
+            resetWriteBuffer(rawIterationBuffer, 0);
+            resetWriteBuffer(escapePointBuffer, 0);
             commandBuffer = nullptr;
             commandPool = nullptr;
             fence = nullptr;

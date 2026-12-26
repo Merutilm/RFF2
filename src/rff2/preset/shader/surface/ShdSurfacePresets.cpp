@@ -110,6 +110,20 @@ namespace merutilm::rff2 {
             result.reflectionRatio = 0.08f;
             return result;
         }
+
+        ShdSurfaceSettings createSilk() {
+            ShdSurfaceSettings result = createSoftClay();
+            result.strandRelief = 0.22f;
+            return result;
+        }
+
+        ShdSurfaceSettings createFeather() {
+            ShdSurfaceSettings result = createSoftClay();
+            result.strandRelief = 0.5f;
+            result.strandCount = 2;
+            result.strandDetail = 0.55f;
+            return result;
+        }
     } // namespace
 
     ShdSurfacePresets::ShdSurfacePresets(const Type type) : type(type) {}
@@ -151,6 +165,10 @@ namespace merutilm::rff2 {
                 return createBrushedMetal();
             case CERAMIC:
                 return createCeramic();
+            case SILK:
+                return createSilk();
+            case FEATHER:
+                return createFeather();
             default:
                 return createSurface(0, 0, 1, 30);
         }

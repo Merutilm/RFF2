@@ -1,8 +1,11 @@
 //
 // Created by Merutilm on 2025-06-23.
+// Modified by Claude Opus 5.6 on 2026-12-27.
 //
 
 #include "RFFStaticMapBinary.hpp"
+
+#include <bit>
 
 #include "../app/IOUtilities.h"
 #include "../constants/FileConstants.hpp"
@@ -21,12 +24,11 @@ namespace merutilm::rff2 {
 
 
     RFFStaticMapBinary RFFStaticMapBinary::read(std::ifstream &in) {
-        float v = 0;
-        const uint32_t version = readVersion(in, reinterpret_cast<std::byte *>(&v));
+        const RFFHeader header = readHeader(in);
 
         double lz;
-        if (version == 0) {
-            lz = v;
+        if (header.version == 0) {
+            lz = std::bit_cast<float>(header.raw);
         } else {
             IOUtilities::readAndDecode(in, &lz);
         }

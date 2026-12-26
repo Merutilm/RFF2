@@ -112,6 +112,9 @@ namespace merutilm::rff2 {
         // the palette is already applied to the combined image
         renderer->descriptorStorage->iteration->resetModularBuffer(videoExtent.width, videoExtent.height,
                                                                    MODULAR_CHANNELS);
+
+        // the map does not contain the escape points
+        renderer->descriptorStorage->iteration->setEscapeTransform({});
     }
 
     void VideoWindowRenderManager::setTime(const double currentSec) const { renderer->currentSec = currentSec; }

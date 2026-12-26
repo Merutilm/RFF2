@@ -10,6 +10,7 @@
 #include "../settings/FrtGeneralSettings.hpp"
 #include "../settings/FrtHNRESettings.hpp"
 #include "../settings/FrtPerturbationSettings.hpp"
+#include "EscapePoint.hpp"
 #include "HNREMPAView.hpp"
 #include "HNREReferenceView.hpp"
 #include "IterationView.hpp"
@@ -41,6 +42,15 @@ namespace merutilm::rff2 {
         MB2PerturbatorBase(ParallelRenderState &state, const FrtGeneralSettings &generalSettings,
                            const FrtPerturbationSettings &ptbSettings, const FrtHNRESettings &hnreSettings) :
             state(state), generalSettings(generalSettings), ptbSettings(ptbSettings), hnreSettings(hnreSettings) {}
+
+        /** @param pixelSize the difference of the coordinate between two adjacent pixels */
+        [[nodiscard]] virtual EscapeTransform calcEscapeTransform(const dex &pixelSize) const = 0;
+    };
+
+    /** Pixel -> dc of a level. dc = offset + scale * (pixel - center of the screen). */
+    struct LevelDcTransform {
+        complex<dex> scale;
+        complex<dex> offset;
     };
 
     template<Number Num>
@@ -72,6 +82,9 @@ namespace merutilm::rff2 {
         std::array<complex<Num>, PERIODIC_POINT_HISTORY_LENGTH> pdz = {};
         uint32_t pdzIndex = 0;
         size_t pdzLevel = 0;
+
+        // recorded only once, zero if the pixel did not exceed the bailout in the highest level
+        glm::uvec2 escapePoint = {};
 
         /** The history of the other level has a different coordinate. */
         void resetHistoryIfLevelChanged(const size_t level) {
@@ -128,6 +141,11 @@ namespace merutilm::rff2 {
         [[nodiscard]] dex stepPeriod(const size_t level) const {
             return level == 0 ? periodMat.getUnit() : levelPeriods[level - 1];
         }
+
+        /** The transforms of all levels, from the lowest one. */
+        [[nodiscard]] std::vector<LevelDcTransform> calcLevelDcTransforms(const dex &pixelSize) const;
+
+        [[nodiscard]] EscapeTransform calcEscapeTransform(const dex &pixelSize) const override;
 
     private:
         void initLevels();
@@ -226,6 +244,39 @@ namespace merutilm::rff2 {
                 levelRadius2[i] = static_cast<double>(std::min(tolerance / levelChain(i - 1).interferenceRatio,
                                                                dex(Constants::Fractal::HNRE_MAX_LEVEL_RADIUS2)));
         }
+    }
+
+    template<Number Num>
+    std::vector<LevelDcTransform> MB2Perturbator<Num>::calcLevelDcTransforms(const dex &pixelSize) const {
+        // pixel -> the lowest level
+        complex<dex> dcTransform = loopScale;
+        for (size_t i = 0; i + 1 < loopOffs.size(); ++i) {
+            dcTransform = (dcTransform / levelChain(i).dcTransform).try_normalized_value();
+        }
+
+        std::vector<LevelDcTransform> transforms;
+        transforms.reserve(hnreFirstReferenceChainIndices.size());
+        for (size_t i = 0; i < hnreFirstReferenceChainIndices.size(); ++i) {
+            transforms.push_back({.scale = dcTransform * pixelSize,
+                                  .offset = loopOffs.empty() ? dcTransform * off : loopOffs[i]});
+            dcTransform = (dcTransform * levelChain(i).dcTransform).try_normalized_value();
+        }
+        return transforms;
+    }
+
+    template<Number Num>
+    EscapeTransform MB2Perturbator<Num>::calcEscapeTransform(const dex &pixelSize) const {
+        const auto toVec2 = [](const complex<dex> &value) {
+            const auto [re, im] = static_cast<complex<double>>(value);
+            return glm::vec2(re, im);
+        };
+        const size_t highestLevel = hnreFirstReferenceChainIndices.size() - 1;
+        const LevelDcTransform transform = calcLevelDcTransforms(pixelSize)[highestLevel];
+        const auto levelC = static_cast<complex<dex>>(levelChain(highestLevel).inputC);
+
+        return {.center = toVec2(levelC + transform.offset),
+                .scale = toVec2(transform.scale),
+                .bailout = generalSettings.bailout};
     }
 
     template<Number Num>
@@ -426,6 +477,7 @@ namespace merutilm::rff2 {
             *itView.decIteration = decIter;
         }
 
+        *itView.escapePoint = pixel.maxReached ? glm::uvec2(0) : pixel.escapePoint;
         *itView.logIteration = logIt;
     }
 
@@ -511,6 +563,8 @@ namespace merutilm::rff2 {
             finished |= pixel.maxReached;
         }
 
+        *itView.escapePoint = pixel.maxReached ? glm::uvec2(0) : pixel.escapePoint;
+
         if (ptbSettings.absoluteIterationMode) {
             // the actual loop count has no relation to the period of each level
             const itt::ptb absIter = std::max(pixel.absIteration, static_cast<itt::ptb>(1));
@@ -564,12 +618,16 @@ namespace merutilm::rff2 {
         const itt::ref maxRefIteration = data.hnreTarget->longestPeriod();
         const Num dcMax = static_cast<Num>(levelDcMax[level]);
         const double radius2 = levelRadius2[level];
+        const bool isHighestLevel = level == hnreFirstReferenceChainIndices.size() - 1;
         const double escapeRadius2 = !SINGLE_CHAIN && level > 0 && levelCanGoUp ? DBL_MAX : bailout2;
+
+        // the escape point is recorded if the distance is greater than this
+        double recordRadius2 = isHighestLevel && !EscapePoint::isAvailable(pixel.escapePoint) ? bailout2 : DBL_MAX;
 
         // the next reference after rebasing is always same as the current reference
         const bool hasNextChain = chainIndex + 1 < reference.levelRowEndChainIndices(levelRow);
         const bool rebaseInPlace = SINGLE_CHAIN || (chainIndex == reference.levelRowStartChainIndices[levelRow] && !hasNextChain &&
-                                                    (!levelCanGoUp || level == hnreFirstReferenceChainIndices.size() - 1));
+                                                    (!levelCanGoUp || isHighestLevel));
 
         HNREReferenceView<Num> referenceView = data.hnreTarget->makeReferenceView();
         std::optional<HNREMPAView<Num>> mpaView;
@@ -602,6 +660,13 @@ namespace merutilm::rff2 {
 
             const complex<Num> z = referenceView.get() + dz;
             updateDistance<!SINGLE_CHAIN>(z, prevDistance2, currDistance2);
+
+            // the higher level continues after this, only the first one is recorded
+            if (currDistance2 > recordRadius2) [[unlikely]] {
+                recordRadius2 = DBL_MAX;
+                if (currDistance2 < EscapePoint::MAX_DISTANCE2)
+                    pixel.escapePoint = EscapePoint::encode(static_cast<complex<double>>(z), iteration);
+            }
 
             if (!SINGLE_CHAIN && candidate && mpaView && searchEnd == 0 && currDistance2 > escapeRadius2 &&
                 iteration > candidate->iteration + Constants::Fractal::HNRE_MAX_ROLLBACK_ITERATION) {

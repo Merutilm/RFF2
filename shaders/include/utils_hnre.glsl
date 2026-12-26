@@ -12,6 +12,7 @@
 #include <utils_perturbation.glsl>
 #include <utils_interior.glsl>
 #include <utils_dex.glsl>
+#include <utils_escape_point_record.glsl>
 
 NumComplex get_level_dc(HNRELevel level, uvec2 pixel) {
     vec2 offset = vec2(pixel) - vec2(iteration_info_settings.extent) / 2;
@@ -48,6 +49,12 @@ void add_raw_iteration(uint index, uint level, uint64_t level_iteration) {
     hnre_raw_iterations.values[hnre_meta.level_count * index + level] += level_iteration;
 }
 
+// it does not include the iterations which are not added yet
+uint64_t get_raw_iteration(uint index, uint level) {
+    if (!is_raw_iteration_available()) return 0;
+    return hnre_raw_iterations.values[hnre_meta.level_count * index + level];
+}
+
 void set_raw_decimal(uint index, double decimal) {
     if (!is_raw_iteration_available()) return;
     uvec2 extent = iteration_info_settings.extent;
@@ -61,6 +68,7 @@ void write_result(uint index, NumBatchStagingData state, HNRELevel level, float 
     if (state.status == HS_MAX_REACHED || state.status == HS_REAL_AXIS) {
         iteration_settings.log_iterations[index] = render_meta.log_max_iteration;
         set_raw_iteration(index, 0, UINT64_MAX);
+        clear_escape_point(index);
         batch_result_data.completed[index] = state.status == HS_REAL_AXIS ? CSPR_REAL_AXIS : CSPR_COMPLETED;
         return;
     }

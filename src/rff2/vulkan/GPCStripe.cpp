@@ -1,5 +1,6 @@
 //
 // Created by Merutilm on 2025-08-15.
+// Modified by Claude Opus 5.6 on 2026-12-27.
 //
 
 #include "GPCStripe.hpp"
@@ -66,5 +67,6 @@ namespace merutilm::rff2 {
         appendDescriptor<DescIteration>(SET_ITERATION, descriptors);
         appendDescriptor<DescStripe>(SET_STRIPE, descriptors);
         appendDescriptor<DescTime>(SET_TIME, descriptors);
+        appendDescriptor<DescFractalSurface>(SET_SURFACE, descriptors);
     }
 }

@@ -5,6 +5,7 @@
 
 #pragma once
 #include <span>
+#include <glm/glm.hpp>
 
 #include "../calc/iteration_types.hpp"
 namespace merutilm::rff2 {
@@ -12,5 +13,8 @@ namespace merutilm::rff2 {
         std::span<itt::ptb> iterationsArray;
         double *logIteration;
         double *decIteration;
+
+        // see EscapePoint
+        glm::uvec2 *escapePoint;
     };
 }

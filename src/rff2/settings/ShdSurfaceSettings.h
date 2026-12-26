@@ -34,5 +34,13 @@ namespace merutilm::rff2 {
 
         float metallicStrength = 0;
         float metallicRoughness = 0.3f;
+
+        // the smooth relief along the angle of the escape point, see EscapePoint
+        float strandRelief = 0;
+        uint32_t strandCount = 1;
+        float strandDetail = 0.35f;
+
+        /** The strands are not visible on the flat surface. */
+        [[nodiscard]] bool isStrandUsed() const { return depth != 0 && strandRelief > 0; }
     };
 }

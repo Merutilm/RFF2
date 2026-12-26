@@ -53,16 +53,18 @@ namespace merutilm::rff2 {
         static constexpr uint32_t BINDING_RM_BATCH_SSBO = 5;
         static constexpr uint32_t TARGET_RM_BATCH_STAGING_DATA = 0;
 
-        static constexpr uint32_t BINDING_RM_HNRE_SSBO = 6;
+        static constexpr uint32_t BINDING_RM_ESCAPE_POINT_SSBO = 6;
+
+        static constexpr uint32_t BINDING_RM_HNRE_SSBO = 7;
         static constexpr uint32_t TARGET_RM_HNRE_MAX_ITERATION = 0;
         static constexpr uint32_t TARGET_RM_HNRE_RADIUS_THRESHOLD = 1;
         static constexpr uint32_t TARGET_RM_HNRE_LEVEL_COUNT = 2;
         static constexpr uint32_t TARGET_RM_HNRE_LEVELS = 3;
 
-        static constexpr uint32_t BINDING_RM_HNRE_CHAIN_SSBO = 7;
+        static constexpr uint32_t BINDING_RM_HNRE_CHAIN_SSBO = 8;
         static constexpr uint32_t TARGET_RM_HNRE_CHAINS = 0;
 
-        static constexpr uint32_t BINDING_RM_HNRE_RAW_ITERATION_SSBO = 8;
+        static constexpr uint32_t BINDING_RM_HNRE_RAW_ITERATION_SSBO = 9;
 
 
         static constexpr uint32_t SET_BATCH_RESULT = 2;
@@ -95,6 +97,9 @@ namespace merutilm::rff2 {
                          const MB2Perturbator<Num> &perturbator, const vkh::BufferContext &rawIterationBuffer,
                          vkh::CommandPool &commandPool) const
             requires HNRE;
+
+        /** @param escapePointBuffer the escape points are not stored if it is empty */
+        void setEscapePointBuffer(const vkh::BufferContext &escapePointBuffer) const;
 
         void clearWriteBuffer(vkh::CommandPool &commandPool) const;
 
@@ -233,19 +238,12 @@ namespace merutilm::rff2 {
         const dex pixelSize = dex::ONE / rff_math::exp10(frt.general.logZoom) / dex(render.display.clarityMultiplier);
 
         std::vector<ComputeShaderHNRELevel<Num>> levels(perturbator.hnreFirstReferenceChainIndices.size());
-        const std::vector<complex<dex>> &loopOffs = perturbator.loopOffs;
-
-        // pixel -> the lowest level
-        complex<dex> dcTransform = perturbator.loopScale;
-        for (size_t i = 0; i + 1 < loopOffs.size(); ++i) {
-            dcTransform = (dcTransform / perturbator.levelChain(i).dcTransform).try_normalized_value();
-        }
+        const std::vector<LevelDcTransform> dcTransforms = perturbator.calcLevelDcTransforms(pixelSize);
 
         for (size_t i = 0; i < levels.size(); ++i) {
             const HNREReferenceChain<Num> &chain = perturbator.levelChain(i);
-            levels[i] = {.dcScale = static_cast<complex<Num>>(dcTransform * pixelSize),
-                         .dcOffset = static_cast<complex<Num>>(loopOffs.empty() ? dcTransform * perturbator.off
-                                                                               : loopOffs[i]),
+            levels[i] = {.dcScale = static_cast<complex<Num>>(dcTransforms[i].scale),
+                         .dcOffset = static_cast<complex<Num>>(dcTransforms[i].offset),
                          .inverseDzTransform = static_cast<complex<Num>>(complex<dex>::ONE / chain.dzTransform),
                          .dzTransform = static_cast<complex<Num>>(chain.dzTransform),
                          .stepPeriod = perturbator.stepPeriod(i),
@@ -254,7 +252,6 @@ namespace merutilm::rff2 {
                                                                 Constants::Render::COMPUTE_SHADER_MAX_LEVEL_RADIUS2)),
                          .firstReferenceChainIndex =
                                  static_cast<uint32_t>(perturbator.hnreFirstReferenceChainIndices[i])};
-            dcTransform = (dcTransform * chain.dcTransform).try_normalized_value();
         }
 
         std::vector<ComputeShaderHNREChain> chains;
@@ -312,6 +309,17 @@ namespace merutilm::rff2 {
         writeDescriptorMF([&desc](vkh::DescriptorUpdateQueue &queue, const uint32_t frameIndex) {
             desc.queue(queue, frameIndex, {},
                        {BINDING_RM_HNRE_SSBO, BINDING_RM_HNRE_CHAIN_SSBO, BINDING_RM_HNRE_RAW_ITERATION_SSBO});
+        });
+    }
+
+    template<Number Num, ComputeShaderHNREMode Mode>
+    void CPCIterate<Num, Mode>::setEscapePointBuffer(const vkh::BufferContext &escapePointBuffer) const {
+        auto &desc = getDescriptor(SET_RENDER_META);
+        desc.template get<vkh::ExternShaderStorage>(0, BINDING_RM_ESCAPE_POINT_SSBO).context =
+                escapePointBuffer.bufferSize == 0 ? engine.getSharedResource().dummyBuffer : escapePointBuffer;
+
+        writeDescriptorMF([&desc](vkh::DescriptorUpdateQueue &queue, const uint32_t frameIndex) {
+            desc.queue(queue, frameIndex, {}, {BINDING_RM_ESCAPE_POINT_SSBO});
         });
     }
 
@@ -416,6 +424,9 @@ namespace merutilm::rff2 {
         descManagerRenderMeta.appendUBO(BINDING_RM_BATCH_INFO_UBO, VK_SHADER_STAGE_COMPUTE_BIT,
                                         std::move(rmBatchInfoUBO));
         descManagerRenderMeta.appendSSBO(BINDING_RM_BATCH_SSBO, VK_SHADER_STAGE_COMPUTE_BIT, std::move(rmBatchSSBO));
+        descManagerRenderMeta.appendExternSSBO(
+                BINDING_RM_ESCAPE_POINT_SSBO, VK_SHADER_STAGE_COMPUTE_BIT,
+                std::make_unique<vkh::ExternShaderStorage>(engine.getSharedResource().dummyBuffer));
 
         if constexpr (HNRE) {
             vkh::HostDataObjectManager homRmHNRE;

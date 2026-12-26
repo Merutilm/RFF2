@@ -8,17 +8,20 @@
 #define DESC_ITERATION 0
 #define DESC_PALETTE 1
 #define DESC_TIME 2
+#define DESC_STRIPE 5
 #define DESC_FRACTAL_SURFACE 6
 
 // include descriptors
 #include <desc_iteration.glsl>
 #include <desc_palette.glsl>
 #include <desc_time.glsl>
+#include <desc_stripe.glsl>
 #include <desc_fractal_surface.glsl>
 
 // include utilities
 #include <utils_iteration.glsl>
 #include <utils_palette.glsl>
+#include <utils_strand.glsl>
 
 
 layout (set = 3, binding = 0) uniform CameraUBO {
@@ -42,6 +45,7 @@ layout (location = 1) out vec2 fragTexcoord;
 layout (location = 2) out vec3 fragNormal;
 layout (location = 3) out float fragIterationHi;
 layout (location = 4) out float fragIterationLo;
+layout (location = 5) out float fragStrandHeight;
 
 
 void main() {
@@ -89,6 +93,8 @@ void main() {
     fragIterationLo = float(log_iteration - double(fragIterationHi));
 
     fragNormal = normalize(vec3((left - right) * depth * multiplier, (bottom - top) * depth * multiplier, 1.0));
-    fragColor = palette_get_color(log_iteration, iter_coord).rgb;
+    // the height is expensive, so it is skipped if it is not used
+    fragStrandHeight = palette_settings.strand_bend != 0 || stripe_settings.strand_bend != 0 ? strand_get_height(iter_coord) : 0;
+    fragColor = palette_get_color(log_iteration, iter_coord, fragStrandHeight).rgb;
     fragTexcoord = inTexcoord;
 }

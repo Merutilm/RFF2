@@ -6,20 +6,20 @@
 #ifndef DESC_RENDER_META_HNRE_INCLUDE
 #define DESC_RENDER_META_HNRE_INCLUDE
 
-layout (std430, set = DESC_RENDER_META, binding = 6) readonly buffer HNREMeta {
+layout (std430, set = DESC_RENDER_META, binding = 7) readonly buffer HNREMeta {
     Dex max_iteration;
     float radius_threshold;
     uint level_count;
     HNRELevel levels[];
 } hnre_meta;
 
-layout (std430, set = DESC_RENDER_META, binding = 7) readonly buffer HNREChains {
+layout (std430, set = DESC_RENDER_META, binding = 8) readonly buffer HNREChains {
     HNREChain chains[];
 } hnre_chains;
 
 // The iterations of each level, the length is 0 if it is not required.
 // [level_count * index + level] : iterations, [level_count * width * height + index] : bits of the decimal part
-layout (std430, set = DESC_RENDER_META, binding = 8) buffer HNRERawIterations {
+layout (std430, set = DESC_RENDER_META, binding = 9) buffer HNRERawIterations {
     uint64_t values[];
 } hnre_raw_iterations;
 

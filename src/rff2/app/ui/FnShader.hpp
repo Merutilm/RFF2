@@ -47,6 +47,7 @@ namespace merutilm::rff2 {
         static void autoIntervalUsage(RFF2 &app, SettingsPanel &panel, ShdAutoIntervalSettings &autoInterval, const char *label,
                                       const char *description);
         static void autoIntervalCycles(RFF2 &app, SettingsPanel &panel, const char *label, double &cycles);
+        static void strandBendAmount(RFF2 &app, SettingsPanel &panel, float &strandBend, const char *description);
         static void autoIntervalLimits(
                 RFF2 &app, SettingsPanel &panel, ShdAutoIntervalSettings &autoInterval,
                 const char *minDescription = "Sets the log scale of the minimum interval.",

@@ -40,7 +40,7 @@ namespace merutilm::rff2 {
         ShdPaletteSettings &palette = app.getSettings().shader.palette;
         auto &[colors, interiorColor, iterationColoring, singleIterationColoring, iterationInterval, offsetRatio,
                animationSpeed, autoInterval, intervalCycles, equalize, trimRatio, levels, loopLevels, visibleBegin,
-               visibleEnd, hiddenBegin, hiddenEnd] = palette;
+               visibleEnd, hiddenBegin, hiddenEnd, strandBend] = palette;
 
         // the callbacks of this frame must be paired even if the checkbox is changed
         const bool intervalDisabled = autoInterval.use;
@@ -131,6 +131,8 @@ namespace merutilm::rff2 {
         }
         panel.help("Color Animation Speed, The colors' offset(iterations) per second.");
 
+        strandBendAmount(app, panel, strandBend,
+                         "Bends the colors along the strands. The color is changed by about 1 of the RGB if it is 1.");
 
         if (panel.dropdown("Iteration Coloring", &iterationColoring)) {
             app.getRequests().requestShader();
@@ -148,7 +150,7 @@ namespace merutilm::rff2 {
                                           app.getSettings().shader.stripe.stripeType != ShdStripeType::NONE,
                                           [](auto &s) { s.stripeType = ShdStripeType::NONE; }));
         auto &[stripeType, firstInterval, secondInterval, opacity, offset, animationSpeed, iterationColoring,
-               autoInterval, firstIntervalCycles, secondIntervalCycles, lineWidth] = app.getSettings().shader.stripe;
+               autoInterval, firstIntervalCycles, secondIntervalCycles, lineWidth, strandBend] = app.getSettings().shader.stripe;
 
         if (panel.dropdown("Stripe Type", &stripeType)) {
             app.getRequests().requestShader();
@@ -218,6 +220,10 @@ namespace merutilm::rff2 {
             app.getRequests().requestShader();
         }
         panel.help("Sets the stripe animation speed.");
+
+        strandBendAmount(app, panel, strandBend,
+                         "Bends the stripes along the strands. They are moved by the Interval 1 if it is 1.");
+
         if (panel.dropdown("Iteration Coloring", &iterationColoring)) {
             app.getRequests().requestShader();
         }
@@ -235,7 +241,7 @@ namespace merutilm::rff2 {
         auto &[depth, shadowBrightness, shadowOpacity, lightZenith, lightAzimuth, lightSharpness, lightStrength,
                distortionStrength, reflectionRatio, refractionRatio, waveFrequency, waveOffset, waveSpeed,
                waveStrength, autoInterval, iridescenceStrength, iridescenceThickness, iridescenceVariation,
-               metallicStrength, metallicRoughness] = app.getSettings().shader.surface;
+               metallicStrength, metallicRoughness, strandRelief, strandCount, strandDetail] = app.getSettings().shader.surface;
 
 
         if (panel.dragFloat("Depth", &depth, Constants::UI::DRAG_SPEED_SLOPE, Constants::UI::MIN_DRAG_SLOPE,
@@ -330,6 +336,32 @@ namespace merutilm::rff2 {
             app.getRequests().requestShader();
         }
         panel.help("The reflection is blurred if it is greater.");
+        if (!panel.isSearching())
+            ImGui::Spacing();
+
+        if (panel.sliderFloat("Strand Relief", &strandRelief, 0, 1)) {
+            app.getRequests().requestShader();
+        }
+        panel.help("Adds the smooth strands which cross the iteration bands. They disappear where the bands are "
+                   "too narrow, or the slope is already too steep. Use the automatic interval in this case.\n"
+                   "The map files do not have the values for this.");
+        ImGui::EndDisabled();
+
+        // the palette and the stripe also use them, regardless of the depth
+        ImGui::BeginDisabled(depth == 0 && !app.getSettings().shader.isStrandUsed());
+        constexpr uint32_t MIN_STRAND_COUNT = 1;
+        if (panel.sliderScalar("Strand Count", ImGuiDataType_U32, &strandCount, &MIN_STRAND_COUNT,
+                               &Constants::Fractal::MAX_STRAND_COUNT)) {
+            strandCount = std::clamp(strandCount, MIN_STRAND_COUNT, Constants::Fractal::MAX_STRAND_COUNT);
+            app.getRequests().requestShader();
+        }
+        panel.help("The strands become thinner if it is greater. The Strand Bend of the palette and the stripe also uses "
+                   "this.");
+        if (panel.sliderFloat("Strand Detail", &strandDetail, 0, 0.8f)) {
+            app.getRequests().requestShader();
+        }
+        panel.help("Sets how much the thin branches are visible. The Strand Bend of the palette and the stripe also uses "
+                   "this.");
         ImGui::EndDisabled();
         panel.endCard();
     }
@@ -458,13 +490,17 @@ namespace merutilm::rff2 {
                         panel.effectHeader<ShdLightRaysPresets>(app, app.getSettings().shader.lightRays,
                                                                 app.getSettings().shader.lightRays.intensity > 0,
                                                                 [](auto &s) { s.intensity = 0; }));
-        auto &[intensity, length, decay, center] = app.getSettings().shader.lightRays;
+        auto &[threshold, intensity, length, decay, center] = app.getSettings().shader.lightRays;
 
+        if (panel.sliderFloat("Threshold", &threshold, 0, 1)) {
+            threshold = std::clamp(threshold, 0.0f, 1.0f);
+            app.getRequests().requestShader();
+        }
+        panel.help("Only the colors brighter than this are spread. It is independent of the bloom.");
         if (panel.sliderFloat("Intensity", &intensity, 0, 4)) {
             app.getRequests().requestShader();
         }
-        panel.help("Spreads the bright colors from the center. Set 0 to disable it.\n"
-                   "The Threshold of the bloom determines the bright colors.");
+        panel.help("Spreads the bright colors from the center. Set 0 to disable it.");
         if (panel.sliderFloat("Length", &length, 0, 1)) {
             app.getRequests().requestShader();
         }
@@ -1200,6 +1236,15 @@ namespace merutilm::rff2 {
         }
         panel.help("How many times it is repeated from the minimum to the maximum iteration.\n"
                    "It can be different if the interval is limited by the options below.");
+    }
+
+    void FnShader::strandBendAmount(RFF2 &app, SettingsPanel &panel, float &strandBend, const char *description) {
+        if (panel.sliderFloat("Strand Bend", &strandBend, 0, Constants::Fractal::MAX_STRAND_BEND)) {
+            app.getRequests().requestShader();
+        }
+        const std::string text = std::string(description) + "\nThe Strand Count and the Strand Detail of the surface are "
+                                                             "used. It is not applied to the video.";
+        panel.help(text.c_str());
     }
 
     void FnShader::autoIntervalLimits(RFF2 &app, SettingsPanel &panel, ShdAutoIntervalSettings &autoInterval,

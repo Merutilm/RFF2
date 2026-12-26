@@ -5,12 +5,18 @@
 
 #include "RFFLocationBinary.hpp"
 
+#include <array>
 #include <utility>
 
 #include "../app/IOUtilities.h"
-#include "../calc/rff_math.hpp"
 #include "../constants/FileConstants.hpp"
 #include "../constants/FractalConstants.hpp"
+#include "loader/rfl/RFLLoader.hpp"
+#include "loader/rfl/RFLLoaderV0.hpp"
+#include "loader/rfl/RFLLoaderV10.hpp"
+#include "loader/rfl/RFLLoaderV4.hpp"
+#include "loader/rfl/RFLLoaderV5.hpp"
+#include "loader/rfl/RFLLoaderV6.hpp"
 
 namespace merutilm::rff2 {
     inline const RFFLocationBinary RFFLocationBinary::DEFAULT = RFFLocationBinary(
@@ -27,82 +33,22 @@ namespace merutilm::rff2 {
 
 
     RFFLocationBinary RFFLocationBinary::read(std::ifstream &in) {
-        float v = 0;
-        const uint32_t version = readVersion(in, reinterpret_cast<std::byte *>(&v));
+        static constexpr std::array OLDER_LOADERS = {
+                RFFLoaderEntry{0, &RFLLoaderV0::load}, RFFLoaderEntry{4, &RFLLoaderV4::load},
+                RFFLoaderEntry{5, &RFLLoaderV5::load}, RFFLoaderEntry{6, &RFLLoaderV6::load},
+                RFFLoaderEntry{10, &RFLLoaderV10::load}};
 
-        double lz;
-        if (version == 0) {
-            lz = v;
-        } else {
-            IOUtilities::readAndDecode(in, &lz);
-        }
+        const RFFHeader header = readHeader(in);
+        const auto load = findLoader(header.version, OLDER_LOADERS, &RFLLoader::load);
 
-        double logMax(0);
-        if (version <= 4) {
-            uint64_t max64;
-            IOUtilities::readAndDecode(in, &max64);
-            logMax = rff_math::log10(static_cast<double>(max64));
-        } else if (version <= 6){
-            uint64_t mSize = 0;
-            itt::uint128_t max128;
-            IOUtilities::readAndDecode(in, &mSize);
-            IOUtilities::readAndDecode(in, &max128);
-            logMax = rff_math::log10(static_cast<double>(max128));
-        }else {
-            IOUtilities::readAndDecode(in, &logMax);
-        }
-        uint64_t len;
-        IOUtilities::readAndDecode(in, &len);
-        std::vector<char> re(len + 1);
-        IOUtilities::readAndDecode(in, len, re.data());
-        IOUtilities::readAndDecode(in, &len);
-        std::vector<char> im(len + 1);
-        IOUtilities::readAndDecode(in, len, im.data());
+        RFFLocationBinary location = DEFAULT;
+        load(in, header, location);
 
-        re.push_back('\0');
-        im.push_back('\0');
-
-        std::string r = re.data();
-        std::string i = im.data();
-
-        HNREPeriodMat hnrePeriodRequests;
-        uint8_t hnreInterferenceTolerancePower = Constants::Fractal::HNRE_INTERFERENCE_TOLERANCE_POWER;
-        if (version >= 11) {
-            IOUtilities::readAndDecode(in, &len);
-            std::vector<itt::ref> raw(HNREPeriodMat::offset(len));
-            IOUtilities::readAndDecode(in, &raw);
-            IOUtilities::readAndDecode(in, &hnreInterferenceTolerancePower);
-            hnrePeriodRequests = HNREPeriodMat(std::move(raw), len);
-        } else if (version >= 6) {
-            IOUtilities::readAndDecode(in, &len);
-            std::vector<itt::ref> periods(len);
-
-            if (version < 7) {
-                std::vector<itt::uint128_t> temp(len);
-                IOUtilities::readAndDecode(in, &temp);
-                for (uint64_t j = 0; j < len; ++j) {
-                    periods[j] = static_cast<itt::ref>(temp[j]);
-                }
-            }else {
-                IOUtilities::readAndDecode(in, &periods);
-            }
-
-            for (const itt::ref period: periods) {
-                const size_t level = hnrePeriodRequests.appendNew();
-                hnrePeriodRequests.getLevelPeriod(level).back() = period;
-            }
-            // the location is valid only if the level never goes down
-            if (len > 0)
-                hnreInterferenceTolerancePower = 0;
-        }
-
-        if (!hnrePeriodRequests.isNormalized()) {
+        if (!location.hnrePeriodRequests.isNormalized()) {
             vkh::logger::log_err("Failed to load location! reason: invalid period matrix");
             return DEFAULT;
         }
-
-        return RFFLocationBinary{lz, std::move(r), std::move(i), logMax, std::move(hnrePeriodRequests),
-                                 hnreInterferenceTolerancePower};
+        return location;
     }
 
 

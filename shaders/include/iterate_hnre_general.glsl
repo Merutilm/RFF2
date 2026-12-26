@@ -133,6 +133,7 @@ void iterate_hnre_general(uvec2 pixel, bool use_mpa) {
     float prev_distance2 = 0;
     uint batch_iteration = 0;
     uint batch_size = batch_info.batch_size;
+    bool escape_point_required = is_escape_point_required(index);
 
     while (state.status == HS_RUNNING && batch_iteration < batch_size)
     {
@@ -156,6 +157,13 @@ void iterate_hnre_general(uvec2 pixel, bool use_mpa) {
             state.distance2 = norm2(num_complex_cast(z));
         } else {
             level_left = !num_lt(norm2(z), num(level.radius2)) && can_replace_reference(z, state.dz);
+        }
+
+        // the higher level continues after this, only the first one is recorded
+        if (escape_point_required && state.level == hnre_meta.level_count - 1 && num_lt(num(bailout2), norm2(z))) {
+            uint64_t level_iteration = get_raw_iteration(index, state.level) + state.iteration;
+            record_escape_point(index, num_complex_cast(z), uint(level_iteration));
+            escape_point_required = false;
         }
 
         if (state.level == 0 && state.distance2 > bailout2) {

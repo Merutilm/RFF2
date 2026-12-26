@@ -25,6 +25,8 @@ struct PaletteLayer {
     double shift;
     // (r, g, b) is weighted by the alpha, and the last element is the average of the alpha
     vec4 average_color;
+    // how far the position is moved if the strand bend and the height are 1
+    float strand_shift;
 };
 
 layout (set = DESC_PALETTE, binding = 0) buffer PaletteSSBO {
@@ -47,6 +49,8 @@ layout (set = DESC_PALETTE, binding = 0) buffer PaletteSSBO {
     float log_visible_end;
     float log_hidden_begin;
     float log_hidden_end;
+    // how much the colors are bent along the strands, see strand_get_height()
+    float strand_bend;
     PaletteLayer layers[PALETTE_LAYER_COUNT];
     vec4 interior;
     vec4 palette[];

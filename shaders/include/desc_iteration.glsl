@@ -53,6 +53,11 @@ layout (set = DESC_ITERATION, binding = 0) uniform IterUBO {
     double palette_skipped_loops;
     // the automatic interval of the edge glow, 0 if it is not used
     double edge_glow_length;
+    // pixel -> C of the highest level, see EscapeTransform of the CPU
+    vec2 escape_center;
+    vec2 escape_scale;
+    // 0 if the escape points are not available
+    float escape_bailout;
 } iteration_info_settings;
 
 layout (set = DESC_ITERATION, binding = 1) DESC_ITERATION_BUFFER_ACCESS buffer IterSSBO {
@@ -63,5 +68,10 @@ layout (set = DESC_ITERATION, binding = 1) DESC_ITERATION_BUFFER_ACCESS buffer I
 layout (set = DESC_ITERATION, binding = 2) DESC_ITERATION_BUFFER_ACCESS buffer IterModularSSBO {
     double iterations[];
 } iteration_modular_settings;
+
+// the dummy buffer is bound if the strands are not used, see utils_escape_point.glsl
+layout (set = DESC_ITERATION, binding = 3) readonly buffer IterEscapePointSSBO {
+    uvec2 values[];
+} escape_point_settings;
 
 #endif

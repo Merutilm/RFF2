@@ -955,9 +955,11 @@ namespace merutilm::rff2 {
             saveBackup(requested);
 
         assert(renderData->getReference());
-        renderer->pixelIterationBuffer->reloadIterationBuf(renderData->getPeriodMat(),
-                                                           s.fractal.perturbation.logMaxIteration,
-                                                           !s.render.computeShader.use);
+        const dex pixelSize = dex::ONE / rff_math::exp10(s.fractal.general.logZoom) /
+                              dex(s.render.display.clarityMultiplier);
+        renderer->pixelIterationBuffer->reloadIterationBuf(
+                renderData->getPeriodMat(), s.fractal.perturbation.logMaxIteration,
+                renderData->getPerturbator()->calcEscapeTransform(pixelSize), !s.render.computeShader.use);
         renderer->pixelIterationBuffer->fillDefault();
     }
 
@@ -1150,7 +1152,8 @@ namespace merutilm::rff2 {
         } else {
             renderer->rg0->iterationPalette->setPerturbationMainIterator(PerturbationMainIterator::CPU);
             clearOtherComputeShaders(nullptr);
-            computeShaderManager->resetRawIterationBuffer(0);
+            computeShaderManager->resetWriteBuffer(computeShaderManager->rawIterationBuffer, 0);
+            computeShaderManager->resetWriteBuffer(computeShaderManager->escapePointBuffer, 0);
             if (doubleDat) {
                 fillIterationMultithreaded(*doubleDat->perturbator, startTime, s);
             } else if (dexDat) {

@@ -45,6 +45,10 @@ namespace merutilm::rff2 {
         float hiddenBegin = 20;
         float hiddenEnd = 200;
 
+        // How much the colors are bent along the strands, 0 if it is not used. See calcStrandShift()
+        // The number and the detail of the strands are determined by ShdSurfaceSettings.
+        float strandBend = 0;
+
         [[nodiscard]] bool isEqualized() const { return autoInterval.use && equalize; }
 
         [[nodiscard]] glm::vec4 getMidColor(float rat) const;
@@ -55,6 +59,13 @@ namespace merutilm::rff2 {
 
         /** (r, g, b) is weighted by the alpha, and the last element is the average of the alpha. */
         [[nodiscard]] glm::vec4 calcAverageColor(size_t level) const;
+
+        /**
+         * How far the position is moved if strandBend and the height of the strand are 1, as the ratio of the period.
+         * The sum of the differences of the adjacent colors in this distance is 1 on average, so the palettes which have
+         * different numbers of colors are bent similarly. It is not longer than the period.
+         */
+        [[nodiscard]] float calcStrandShift(size_t level) const;
 
         /** Replaces the colors of the level, and moves the offsets of the higher levels. */
         void setLevelColors(size_t level, std::span<const glm::vec4> newColors);
@@ -150,6 +161,18 @@ namespace merutilm::rff2 {
         }
         return sum.a > 0 ? glm::vec4(glm::dvec3(sum) / sum.a, sum.a / static_cast<double>(levelColors.size()))
                          : glm::vec4(0);
+    }
+
+    inline float ShdPaletteSettings::calcStrandShift(const size_t level) const {
+        const auto levelColors = getLevelColors(level);
+        double variation = 0;
+        glm::vec3 previous = glm::vec3(levelColors.back()) * levelColors.back().a;
+        for (const glm::vec4 &color: levelColors) {
+            const glm::vec3 current = glm::vec3(color) * color.a;
+            variation += glm::distance(previous, current);
+            previous = current;
+        }
+        return static_cast<float>(1 / std::max(variation, 1.0));
     }
 
     inline void ShdPaletteSettings::setLevelColors(const size_t level, const std::span<const glm::vec4> newColors) {

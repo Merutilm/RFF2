@@ -74,5 +74,8 @@ namespace merutilm::rff2 {
         double period; // how many times it is longer than the period of the lowest level
         double shift = 0; // the position of the first iteration by the offset of the whole palette
         alignas(16) glm::vec4 averageColor = {}; // set only for the shader. See ShdPaletteSettings::calcAverageColor()
+
+        // set only for the shader. See ShdPaletteSettings::calcStrandShift()
+        float strandShift = 0;
     };
 } // namespace merutilm::rff2

@@ -5,13 +5,26 @@
 
 #include "RFFShaderBinary.hpp"
 
+#include <array>
+
 #include "../preset/shader/bloom/ShdBloomPresets.hpp"
 #include "../preset/shader/color/ShdColorPresets.hpp"
 #include "../preset/shader/fog/ShdFogPresets.hpp"
 #include "../preset/shader/palette/ShdLegacyPalettePresets.hpp"
 #include "../preset/shader/stripe/ShdStripePresets.hpp"
 #include "../preset/shader/surface/ShdSurfacePresets.hpp"
-#include "vulkan-helper/base/vkh.hpp"
+#include "loader/rfs/RFSLoader.hpp"
+#include "loader/rfs/RFSLoaderV1.hpp"
+#include "loader/rfs/RFSLoaderV11.hpp"
+#include "loader/rfs/RFSLoaderV13.hpp"
+#include "loader/rfs/RFSLoaderV14.hpp"
+#include "loader/rfs/RFSLoaderV15.hpp"
+#include "loader/rfs/RFSLoaderV16.hpp"
+#include "loader/rfs/RFSLoaderV17.hpp"
+#include "loader/rfs/RFSLoaderV18.hpp"
+#include "loader/rfs/RFSLoaderV19.hpp"
+#include "loader/rfs/RFSLoaderV2.hpp"
+#include "loader/rfs/RFSLoaderV3.hpp"
 
 namespace merutilm::rff2 {
 
@@ -34,259 +47,21 @@ namespace merutilm::rff2 {
     }
 
     RFFShaderBinary RFFShaderBinary::read(std::ifstream &in) {
+        static constexpr std::array OLDER_LOADERS = {
+                RFFLoaderEntry{1, &RFSLoaderV1::load},   RFFLoaderEntry{2, &RFSLoaderV2::load},
+                RFFLoaderEntry{3, &RFSLoaderV3::load},   RFFLoaderEntry{11, &RFSLoaderV11::load},
+                RFFLoaderEntry{13, &RFSLoaderV13::load}, RFFLoaderEntry{14, &RFSLoaderV14::load},
+                RFFLoaderEntry{15, &RFSLoaderV15::load}, RFFLoaderEntry{16, &RFSLoaderV16::load},
+                RFFLoaderEntry{17, &RFSLoaderV17::load}, RFFLoaderEntry{18, &RFSLoaderV18::load},
+                RFFLoaderEntry{19, &RFSLoaderV19::load}};
 
-        const uint32_t version = readVersion(in);
+        const uint32_t version = readHeader(in).version;
         assert(version > 0);
+        const auto load = findLoader(version, OLDER_LOADERS, &RFSLoader::load);
 
         ShaderSettings shaderSettings;
-
-        readPaletteSettings(in, shaderSettings.palette, version);
-        readStripeSettings(in, shaderSettings.stripe, version);
-        readSurfaceSettings(in, shaderSettings.surface, version);
-        readColorSettings(in, shaderSettings.color);
-        readFogSettings(in, shaderSettings.fog);
-        readBloomSettings(in, shaderSettings.bloom, version);
-        if (version >= 19) {
-            readEdgeGlowSettings(in, shaderSettings.edgeGlow);
-            readLightRaysSettings(in, shaderSettings.lightRays);
-            readToneMappingSettings(in, shaderSettings.toneMapping);
-        }
-        readNoiseReductionSettings(in, shaderSettings.noiseReduction);
-        readFractal3DSettings(in, shaderSettings.fractal3D);
-
+        load(in, shaderSettings);
         return RFFShaderBinary(std::move(shaderSettings));
-    }
-
-    void RFFShaderBinary::readPaletteSettings(std::ifstream &in, ShdPaletteSettings &palette, uint32_t version) {
-
-        uint64_t len;
-        IOUtilities::readAndDecode(in, &len);
-
-        palette.colors.resize(len);
-        IOUtilities::readAndDecode(in, &palette.colors);
-        if (version <= 3) {
-            palette.interiorColor = glm::vec4{0, 0, 0, 1};
-        } else {
-            IOUtilities::readAndDecode(in, &palette.interiorColor);
-        }
-        IOUtilities::readAndDecode(in, &palette.iterationColoring);
-        IOUtilities::readAndDecode(in, &palette.singleIterationColoring);
-        IOUtilities::readAndDecode(in, &palette.iterationInterval);
-        IOUtilities::readAndDecode(in, &palette.offsetRatio);
-        IOUtilities::readAndDecode(in, &palette.animationSpeed);
-        if (version >= 12) {
-            readAutoIntervalSettings(in, palette.autoInterval);
-            IOUtilities::readAndDecode(in, &palette.autoIntervalCycles);
-        }
-        if (version >= 14) {
-            IOUtilities::readAndDecode(in, &palette.equalize);
-            IOUtilities::readAndDecode(in, &palette.trimRatio);
-        } else {
-            palette.equalize = false;
-            palette.trimRatio = 0;
-        }
-        // the older version has only one level
-        if (version >= 15)
-            readPaletteLevels(in, palette, version);
-    }
-
-    void RFFShaderBinary::readPaletteLevels(std::ifstream &in, ShdPaletteSettings &palette, const uint32_t version) {
-        // the high levels are always faded since version 17
-        if (version <= 16)
-            in.ignore(sizeof(bool));
-        if (version >= 16)
-            IOUtilities::readAndDecode(in, &palette.loopLevels);
-
-        if (version >= 18) {
-            IOUtilities::readAndDecode(in, &palette.visibleBegin);
-            IOUtilities::readAndDecode(in, &palette.visibleEnd);
-            IOUtilities::readAndDecode(in, &palette.hiddenBegin);
-            IOUtilities::readAndDecode(in, &palette.hiddenEnd);
-        } else {
-            // the opacity has no effect in the older version
-            palette.visibleBegin = 100;
-            palette.visibleEnd = 1000;
-            palette.hiddenBegin = 10;
-            palette.hiddenEnd = 100;
-        }
-
-        uint64_t count = 0;
-        IOUtilities::readAndDecode(in, &count);
-        std::vector<ShdPaletteLevel> levels(std::min<uint64_t>(count, Constants::Fractal::MAX_PALETTE_LEVELS));
-        bool valid = !levels.empty() && count == levels.size();
-        for (size_t i = 0; i < levels.size(); ++i) {
-            ShdPaletteLevel &level = levels[i];
-            IOUtilities::readAndDecode(in, &level.colorOffset);
-            IOUtilities::readAndDecode(in, &level.periodMultiplier);
-            IOUtilities::readAndDecode(in, &level.powerBase);
-            IOUtilities::readAndDecode(in, &level.powerCount);
-            IOUtilities::readAndDecode(in, &level.opacity);
-            IOUtilities::readAndDecode(in, &level.offsetRatio);
-            IOUtilities::readAndDecode(in, &level.animationRatio);
-            IOUtilities::readAndDecode(in, &level.source);
-            IOUtilities::readAndDecode(in, &level.wave.center);
-            IOUtilities::readAndDecode(in, &level.wave.amplitude);
-            IOUtilities::readAndDecode(in, &level.wave.frequency);
-            IOUtilities::readAndDecode(in, &level.wave.phase);
-            IOUtilities::readAndDecode(in, &level.gradient.colorSpace);
-            uint64_t keys = 0;
-            IOUtilities::readAndDecode(in, &keys);
-            valid &= keys <= Constants::Fractal::MAX_GRADIENT_KEYS;
-            level.gradient.keys.resize(valid ? keys : 0);
-            for (ShdGradientKey &key: level.gradient.keys) {
-                IOUtilities::readAndDecode(in, &key.position);
-                IOUtilities::readAndDecode(in, &key.color);
-                IOUtilities::readAndDecode(in, &key.interpolation);
-            }
-            // every level must have its own colors
-            valid &= level.colorOffset < palette.colors.size() &&
-                     (i == 0 ? level.colorOffset == 0 : level.colorOffset > levels[i - 1].colorOffset);
-        }
-        if (valid)
-            palette.levels = std::move(levels);
-        else
-            vkh::logger::log_err("The levels of the palette are broken");
-    }
-
-    void RFFShaderBinary::readStripeSettings(std::ifstream &in, ShdStripeSettings &stripe, uint32_t version) {
-
-        IOUtilities::readAndDecode(in, &stripe.stripeType);
-        IOUtilities::readAndDecode(in, &stripe.firstInterval);
-        IOUtilities::readAndDecode(in, &stripe.secondInterval);
-        IOUtilities::readAndDecode(in, &stripe.opacity);
-        IOUtilities::readAndDecode(in, &stripe.offset);
-        IOUtilities::readAndDecode(in, &stripe.animationSpeed);
-        IOUtilities::readAndDecode(in, &stripe.iterationColoring);
-        if (version >= 12) {
-            readAutoIntervalSettings(in, stripe.autoInterval);
-            IOUtilities::readAndDecode(in, &stripe.firstIntervalCycles);
-            IOUtilities::readAndDecode(in, &stripe.secondIntervalCycles);
-        }
-        if (version >= 19)
-            IOUtilities::readAndDecode(in, &stripe.lineWidth);
-    }
-
-    void RFFShaderBinary::readSurfaceSettings(std::ifstream &in, ShdSurfaceSettings &surface, uint32_t version) {
-
-        IOUtilities::readAndDecode(in, &surface.depth);
-        IOUtilities::readAndDecode(in, &surface.shadowBrightness);
-        IOUtilities::readAndDecode(in, &surface.shadowOpacity);
-        IOUtilities::readAndDecode(in, &surface.lightZenith);
-        IOUtilities::readAndDecode(in, &surface.lightAzimuth);
-
-        if (version <= 1) {
-            surface.lightSharpness = 64;
-            surface.lightStrength = 0;
-            surface.distortionStrength = 0;
-            surface.reflectionRatio = 0.04f;
-            surface.refractionRatio = 1.5f;
-            surface.waveFrequency = 1;
-        } else {
-            IOUtilities::readAndDecode(in, &surface.lightSharpness);
-            IOUtilities::readAndDecode(in, &surface.lightStrength);
-            IOUtilities::readAndDecode(in, &surface.distortionStrength);
-            IOUtilities::readAndDecode(in, &surface.reflectionRatio);
-            IOUtilities::readAndDecode(in, &surface.refractionRatio);
-            IOUtilities::readAndDecode(in, &surface.waveFrequency);
-        }
-
-        if (version <= 2) {
-            surface.waveOffset = {};
-        } else {
-            IOUtilities::readAndDecode(in, &surface.waveOffset);
-        }
-
-        if (version <= 1) {
-            surface.waveSpeed = 1;
-            surface.waveStrength = 0;
-        } else {
-            IOUtilities::readAndDecode(in, &surface.waveSpeed);
-            IOUtilities::readAndDecode(in, &surface.waveStrength);
-        }
-
-        if (version >= 12)
-            readAutoIntervalSettings(in, surface.autoInterval);
-        if (version >= 19) {
-            IOUtilities::readAndDecode(in, &surface.iridescenceStrength);
-            IOUtilities::readAndDecode(in, &surface.iridescenceThickness);
-            IOUtilities::readAndDecode(in, &surface.iridescenceVariation);
-            IOUtilities::readAndDecode(in, &surface.metallicStrength);
-            IOUtilities::readAndDecode(in, &surface.metallicRoughness);
-        }
-    }
-
-    void RFFShaderBinary::readAutoIntervalSettings(std::ifstream &in, ShdAutoIntervalSettings &autoInterval) {
-
-        IOUtilities::readAndDecode(in, &autoInterval.use);
-        IOUtilities::readAndDecode(in, &autoInterval.minLogInterval);
-        IOUtilities::readAndDecode(in, &autoInterval.maxLogInterval);
-    }
-
-    void RFFShaderBinary::readColorSettings(std::ifstream &in, ShdColorSettings &color) {
-
-        IOUtilities::readAndDecode(in, &color.gamma);
-        IOUtilities::readAndDecode(in, &color.exposure);
-        IOUtilities::readAndDecode(in, &color.hue);
-        IOUtilities::readAndDecode(in, &color.saturation);
-        IOUtilities::readAndDecode(in, &color.brightness);
-        IOUtilities::readAndDecode(in, &color.contrast);
-    }
-
-    void RFFShaderBinary::readFogSettings(std::ifstream &in, ShdFogSettings &fog) {
-
-        IOUtilities::readAndDecode(in, &fog.radius);
-        IOUtilities::readAndDecode(in, &fog.opacity);
-    }
-
-    void RFFShaderBinary::readBloomSettings(std::ifstream &in, ShdBloomSettings &bloom, const uint32_t version) {
-
-        IOUtilities::readAndDecode(in, &bloom.threshold);
-        IOUtilities::readAndDecode(in, &bloom.radius);
-        IOUtilities::readAndDecode(in, &bloom.softness);
-        IOUtilities::readAndDecode(in, &bloom.intensity);
-        if (version >= 19)
-            IOUtilities::readAndDecode(in, &bloom.saturation);
-    }
-
-    void RFFShaderBinary::readEdgeGlowSettings(std::ifstream &in, ShdEdgeGlowSettings &edgeGlow) {
-
-        IOUtilities::readAndDecode(in, &edgeGlow.strength);
-        IOUtilities::readAndDecode(in, &edgeGlow.depth);
-        IOUtilities::readAndDecode(in, &edgeGlow.sharpness);
-        IOUtilities::readAndDecode(in, &edgeGlow.color);
-        readAutoIntervalSettings(in, edgeGlow.autoInterval);
-    }
-
-    void RFFShaderBinary::readLightRaysSettings(std::ifstream &in, ShdLightRaysSettings &lightRays) {
-
-        IOUtilities::readAndDecode(in, &lightRays.intensity);
-        IOUtilities::readAndDecode(in, &lightRays.length);
-        IOUtilities::readAndDecode(in, &lightRays.decay);
-        IOUtilities::readAndDecode(in, &lightRays.center);
-    }
-
-    void RFFShaderBinary::readToneMappingSettings(std::ifstream &in, ShdToneMappingSettings &toneMapping) {
-
-        IOUtilities::readAndDecode(in, &toneMapping.knee);
-    }
-
-    void RFFShaderBinary::readNoiseReductionSettings(std::ifstream &in,
-
-                                                     ShdNoiseReductionSettings &noiseReduction) {
-
-        IOUtilities::readAndDecode(in, &noiseReduction.use);
-        IOUtilities::readAndDecode(in, &noiseReduction.similarCountThreshold);
-        IOUtilities::readAndDecode(in, &noiseReduction.differenceThreshold);
-    }
-
-    void RFFShaderBinary::readFractal3DSettings(std::ifstream &in, ShdFractal3DSettings &fractal3d) {
-
-        IOUtilities::readAndDecode(in, &fractal3d.use);
-        IOUtilities::readAndDecode(in, &fractal3d.altitude);
-        IOUtilities::readAndDecode(in, &fractal3d.rotation);
-        IOUtilities::readAndDecode(in, &fractal3d.distance);
-        IOUtilities::readAndDecode(in, &fractal3d.baseIteration);
-        IOUtilities::readAndDecode(in, &fractal3d.depthDivisor);
     }
 
 
@@ -306,6 +81,7 @@ namespace merutilm::rff2 {
         IOUtilities::encodeAndWrite(out, palette.equalize);
         IOUtilities::encodeAndWrite(out, palette.trimRatio);
         writePaletteLevels(out, palette);
+        IOUtilities::encodeAndWrite(out, palette.strandBend);
 
         const auto &stripe = shaderSettings.stripe;
         IOUtilities::encodeAndWrite(out, stripe.stripeType);
@@ -319,6 +95,7 @@ namespace merutilm::rff2 {
         IOUtilities::encodeAndWrite(out, stripe.firstIntervalCycles);
         IOUtilities::encodeAndWrite(out, stripe.secondIntervalCycles);
         IOUtilities::encodeAndWrite(out, stripe.lineWidth);
+        IOUtilities::encodeAndWrite(out, stripe.strandBend);
 
         const auto &surface = shaderSettings.surface;
         IOUtilities::encodeAndWrite(out, surface.depth);
@@ -341,6 +118,9 @@ namespace merutilm::rff2 {
         IOUtilities::encodeAndWrite(out, surface.iridescenceVariation);
         IOUtilities::encodeAndWrite(out, surface.metallicStrength);
         IOUtilities::encodeAndWrite(out, surface.metallicRoughness);
+        IOUtilities::encodeAndWrite(out, surface.strandRelief);
+        IOUtilities::encodeAndWrite(out, surface.strandCount);
+        IOUtilities::encodeAndWrite(out, surface.strandDetail);
 
         const auto &color = shaderSettings.color;
         IOUtilities::encodeAndWrite(out, color.gamma);
@@ -369,6 +149,7 @@ namespace merutilm::rff2 {
         writeAutoIntervalSettings(out, edgeGlow.autoInterval);
 
         const auto &lightRays = shaderSettings.lightRays;
+        IOUtilities::encodeAndWrite(out, lightRays.threshold);
         IOUtilities::encodeAndWrite(out, lightRays.intensity);
         IOUtilities::encodeAndWrite(out, lightRays.length);
         IOUtilities::encodeAndWrite(out, lightRays.decay);

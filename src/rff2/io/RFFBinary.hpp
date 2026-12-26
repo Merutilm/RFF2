@@ -6,8 +6,10 @@
 #pragma once
 
 #include "../app/IOUtilities.h"
-#include <fstream>
+#include <algorithm>
+#include <array>
 #include <concepts>
+#include <fstream>
 
 #include "vulkan-helper/base/vkh.hpp"
 
@@ -22,21 +24,45 @@ namespace merutilm::rff2 {
 
     };
 
+    struct RFFHeader {
+        uint32_t version;
+
+        // The first 4 bytes of the file. The version 0 has no version number, so it is a part of the data.
+        uint32_t raw;
+    };
+
+    /** The loader of the older format. */
+    template<typename Load>
+    struct RFFLoaderEntry {
+        // the last version which uses the format
+        uint32_t version;
+        Load load;
+    };
+
     struct RFFBinary {
 
-        static constexpr uint32_t VERSION = 19;
+        static constexpr uint32_t VERSION = 20;
 
-        static uint32_t readVersion(std::ifstream &in, std::byte *raw = nullptr) {
+        static RFFHeader readHeader(std::ifstream &in) {
 
             uint32_t version;
             IOUtilities::readAndDecode(in, &version);
 
-            if (version > 1u << 23u) {
-                //normalized minimum float bits (approximately 1e-308), version 0.
-                if (raw) memcpy(raw, &version, sizeof(uint32_t));
-                version = 0;
-            }
-            return version;
+            //normalized minimum float bits (approximately 1e-308), version 0.
+            return {version > 1u << 23u ? 0 : version, version};
+        }
+
+        /**
+         * @param olderLoaders the loaders of the older formats, in ascending order of the version
+         * @param load the loader of the current format
+         * @return the loader which can read the version
+         */
+        template<typename Load, size_t N>
+        static Load findLoader(const uint32_t version, const std::array<RFFLoaderEntry<Load>, N> &olderLoaders,
+                               const Load load) {
+            const auto found = std::ranges::find_if(
+                    olderLoaders, [version](const RFFLoaderEntry<Load> &entry) { return version <= entry.version; });
+            return found == olderLoaders.end() ? load : found->load;
         }
 
         template<RFFBinaryRequirements B>

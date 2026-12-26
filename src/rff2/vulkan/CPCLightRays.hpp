@@ -6,7 +6,7 @@
 #include "vulkan-helper/engine/configurator/ComputePipelineConfigurator.hpp"
 
 namespace merutilm::rff2 {
-    /** Spreads the bright colors of the downsampled image from the center. */
+    /** Spreads the bright colors of the image before the bloom from the center. */
     struct CPCLightRays final : public vkh::ComputePipelineConfigurator {
         static constexpr uint32_t SET_LIGHT_RAYS_IMAGE = 0;
         static constexpr uint32_t BINDING_LIGHT_RAYS_SRC = 0;
@@ -30,8 +30,7 @@ namespace merutilm::rff2 {
         void updateQueue(vkh::DescriptorUpdateQueue &queue, uint32_t frameIndex) override;
 
         /**
-         * It must be called right before the gaussian blur of the bloom. Both of them read the same image, so they are
-         * executed at the same time. The blur overwrites the image later, after waiting for all reading shaders.
+         * It reads the image before the threshold of the bloom, so the image must be readable in the compute shader.
          */
         void cmdLightRays(uint32_t frameIndex);
 
