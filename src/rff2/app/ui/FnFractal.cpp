@@ -198,7 +198,7 @@ namespace merutilm::rff2 {
 
 
         const bool lockCheck = hnre.lockLocationForHNRELoop || app.isLoopAvailable(app.getSettings().fractal);
-        ImGui::BeginDisabled(!lockCheck);com
+        ImGui::BeginDisabled(!lockCheck);
         if (panel.checkbox("Endless Loop", &hnre.lockLocationForHNRELoop)) {
             if (!hnre.lockLocationForHNRELoop && ref) {
                 app.getSettings().fractal.general.logZoom = data->calcLogZoomPerLoop() + MB2LocateResult::LOG_ZOOM_OFFSET;
