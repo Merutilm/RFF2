@@ -201,9 +201,7 @@ namespace merutilm::rff2 {
         ImGui::BeginDisabled(!lockCheck);
         if (panel.checkbox("Endless Loop", &hnre.lockLocationForHNRELoop)) {
             if (!hnre.lockLocationForHNRELoop && ref) {
-                // the location exists only in the first loop
-                double &logZoom = app.getSettings().fractal.general.logZoom;
-                logZoom = std::fmod(logZoom, data->calcLogZoomPerLoop());
+                app.getSettings().fractal.general.logZoom = data->calcLogZoomPerLoop() + MB2LocateResult::LOG_ZOOM_OFFSET;
             }
             app.getRequests().requestRecompute();
         }
@@ -331,8 +329,9 @@ namespace merutilm::rff2 {
 
 
         if (panel.inputDouble("Log Zoom", &logZoomCache)) {
-            logZoom = std::clamp(logZoomCache, Constants::Fractal::ZOOM_MIN, Constants::Fractal::ZOOM_MAX);
-            locationChanged = true;
+            logZoomCache = std::clamp(logZoomCache, Constants::Fractal::ZOOM_MIN, Constants::Fractal::ZOOM_MAX);
+            locationChanged = logZoom != logZoomCache;
+            logZoom = logZoomCache;
         }
         panel.help("Sets the log scale of zoom.");
 

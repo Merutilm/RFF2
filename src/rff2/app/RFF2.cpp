@@ -438,7 +438,6 @@ namespace merutilm::rff2 {
             }
         });
         eventSystem.mouseWheel.onMouseScroll.add([this](const int value) {
-            settings.fractal.general.logZoom = std::max(Constants::Fractal::ZOOM_MIN, settings.fractal.general.logZoom);
             double mdx;
             double mdy;
             glfwGetCursorPos(rootWindowContext->getWindow()->getWindow(), &mdx, &mdy);
@@ -453,7 +452,7 @@ namespace merutilm::rff2 {
 
     void RFF2::zoom(const int16_t px, const int16_t py, const double logIncrement) {
 
-        settings.fractal.general.logZoom = std::max(Constants::Fractal::ZOOM_MIN, settings.fractal.general.logZoom);
+        settings.fractal.general.logZoom = std::clamp(settings.fractal.general.logZoom, Constants::Fractal::ZOOM_MIN, Constants::Fractal::ZOOM_MAX);
         if (settings.fractal.hnre.lockLocationForHNRELoop) {
             // the center is fixed
             settings.fractal.general.logZoom += logIncrement;
