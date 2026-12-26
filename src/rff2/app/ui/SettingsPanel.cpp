@@ -344,9 +344,9 @@ namespace merutilm::rff2 {
                 break;
             case FRACTAL:
                 FnFractal::iterations(app, *this);
+                FnFractal::reference(app, *this);
                 FnFractal::mpa(app, *this);
                 FnFractal::hnre(app, *this);
-                FnFractal::reference(app, *this);
                 break;
             case DISPLAY:
                 FnRender::setResolutionProperties(app, *this);
