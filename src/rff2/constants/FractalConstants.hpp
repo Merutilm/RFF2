@@ -10,6 +10,7 @@
 namespace merutilm::rff2::Constants::Fractal {
     constexpr uint32_t HOTPATH_INTERRUPT_CHECK_INTERVAL = 1024;
     constexpr double ZOOM_MIN = 1.0;
+    constexpr double ZOOM_MAX = 1e12;
     constexpr double ZOOM_INTERVAL = 0.235;
     constexpr double COMPUTESHADER_ZOOM_THRESHOLD = 35;
     constexpr double MULTITHREAD_ZOOM_THRESHOLD = 300;

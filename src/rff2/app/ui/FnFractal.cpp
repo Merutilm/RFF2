@@ -331,7 +331,7 @@ namespace merutilm::rff2 {
 
 
         if (panel.inputDouble("Log Zoom", &logZoomCache)) {
-            logZoom = std::max(logZoomCache, Constants::Fractal::ZOOM_MIN);
+            logZoom = std::clamp(logZoomCache, Constants::Fractal::ZOOM_MIN, Constants::Fractal::ZOOM_MAX);
             locationChanged = true;
         }
         panel.help("Sets the log scale of zoom.");

@@ -86,6 +86,7 @@ namespace merutilm::rff2 {
 
         // current level, index of the current row is same as levelChains.size()
         size_t level = 0;
+        int32_t levelExp10 = exp10; // precision of the current level, dc is larger in the higher level
         bool rowStarted = false;
         Num levelUpRadius2 = Num(0); // z is close enough to the origin to use the higher level if |z|^2 is smaller than this
         std::vector<itt::ref> rowPeriod;
@@ -181,8 +182,16 @@ namespace merutilm::rff2 {
 
         void syncReference();
 
+        /**
+         * The digits much smaller than dc are not required.
+         * dc is multiplied by dcTransform whenever the level goes up, so the higher level requires fewer digits.
+         */
+        [[nodiscard]] int32_t calcLevelExp10() const {
+            return std::min(-1, exp10 + static_cast<int32_t>(rff_math::log10(levelDcMax() / dcMax)));
+        }
+
         [[nodiscard]] int32_t calcCurrentExp10() const {
-            return std::min(-1, exp10 + static_cast<int>(rff_math::log10_approx(fzgAn.max())));
+            return std::min(-1, levelExp10 + static_cast<int>(rff_math::log10_approx(fzgAn.max())));
         }
 
         void setPrecision(int32_t currentExp10);
@@ -442,6 +451,7 @@ namespace merutilm::rff2 {
         specialCenterType = resolveSpecialCenterType();
 
         level = row;
+        levelExp10 = calcLevelExp10();
         levelUpRadius2 = Num(0);
         rowStarted = false;
         rowPeriod.assign(row + 1, 0);
@@ -471,7 +481,7 @@ namespace merutilm::rff2 {
         w4 = (w4 / (dex(2) * fzgAnDex * fzgAnDex)).try_normalized_value();
         HNREReferenceChain<Num> &chain = hnreReferenceChains[firstChainIndex];
         chain.connect(z, cTrans, fzgAnArb, static_cast<complex<dex>>(fpgBn), rff_math::log10(w4.norm()), dcMaxAdjusted,
-                      chainStartIteration, maxAnDivZ, maxAnDivZ2, maxFpgRatio, exp10, temps);
+                      chainStartIteration, maxAnDivZ, maxAnDivZ2, maxFpgRatio, levelExp10, temps);
         levelChains.push_back(firstChainIndex);
         periodMat.append(rowPeriod);
 
@@ -592,13 +602,14 @@ namespace merutilm::rff2 {
         maxLevelDzNormMultiplier = rff_math::try_normalized_value(maxLevelDzNormMultiplier * lowerRow.dzTransform.norm());
         fpgBn = (fpgBn * static_cast<complex<Num>>(lowerRow.fpgBn())).try_normalized_value();
 
-        // z of the lower level is smaller, more digits are required
+        // z and dc of the lower level are smaller, more digits are required
+        --level;
+        levelExp10 = calcLevelExp10();
         const int32_t currentExp10 = calcCurrentExp10();
         setPrecision(currentExp10);
         const fixed_point_complex transform = lowerRow.fzgAn.create_variant(currentExp10);
         fixed_point_complex::div(z, z, transform, temps);
         fixed_point_complex::div(fzgAnArb, fzgAnArb, transform, temps);
-        --level;
         loadLevel();
     }
 
@@ -615,7 +626,10 @@ namespace merutilm::rff2 {
         fzgAn = (fzgAn * static_cast<complex<Num>>(lowerRow.dzTransform)).try_normalized_value();
         maxLevelDzNormMultiplier = rff_math::try_normalized_value(maxLevelDzNormMultiplier / lowerRow.dzTransform.norm());
         fpgBn = (fpgBn / static_cast<complex<Num>>(lowerRow.fpgBn())).try_normalized_value();
+
         ++level;
+        levelExp10 = calcLevelExp10();
+        setPrecision(calcCurrentExp10());
         loadLevel();
     }
 
