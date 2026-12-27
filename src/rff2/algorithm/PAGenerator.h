@@ -49,14 +49,17 @@ namespace merutilm::rff2 {
         this->skip = 0;
         an = complex<Num>::ONE;
         bn = complex<Num>::ZERO;
-        view.reset();
+        assert(view.currentOriginalIndex() <= start);
+        view.jump(start - view.currentOriginalIndex());
         radius = rff_math::try_normalized_value(Num(DBL_MAX));
     }
 
     template<Number Num>
     PAGenerator<Num>::PAGenerator(const HNREReferenceChain<Num> &hnreReference, const float epsilon, Num dcMax,
                                   const itt::ref start) :
-        start(start), epsilon(epsilon), view(hnreReference.makeReferenceView()), dcMax(dcMax) {}
+        start(start), epsilon(epsilon), view(hnreReference.makeReferenceView()), dcMax(dcMax) {
+        view.jump(start);
+    }
 
     template<Number Num>
     void PAGenerator<Num>::merge(const PAGenerator &target) {
@@ -79,6 +82,7 @@ namespace merutilm::rff2 {
     void PAGenerator<Num>::merge(const P &target) {
 
         this->skip += target.skip;
+        view.jump(target.skip);
 
 #ifdef NDEBUG
         if (rff_math::is_zero(this->radius) || rff_math::is_zero(target.radius)) {
@@ -102,7 +106,9 @@ namespace merutilm::rff2 {
 #ifdef NDEBUG
         if (rff_math::is_zero(this->radius)) return; //skip useless operation
 #endif
-        const complex<Num> z2 = 2.0f * view.get(iter);
+        assert(view.currentOriginalIndex() == iter);
+        const complex<Num> z2 = 2.0f * view.get();
+        view.next();
 
         this->radius = rff_math::try_normalized_value(
                 std::clamp((this->epsilon * z2.max() - bn.max() * this->dcMax) / an.max(), Num(0), this->radius));

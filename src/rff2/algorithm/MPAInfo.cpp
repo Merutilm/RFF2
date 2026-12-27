@@ -152,7 +152,7 @@ namespace merutilm::rff2 {
             // point, or being cut off in the middle. So, Do check tableIndex too.
 
             if (const auto [pulledIndex, _] = MPAIndexMapperUtils::iterationToPulledTableIndexMapper(*this, start);
-                index != UINT64_MAX && pulledIndex != UINT64_MAX && !isArtificial[index]) {
+            index != UINT64_MAX && pulledIndex != UINT64_MAX && !isArtificial[index] && skippableIterationCounts[index] > 1) {
                 const itt::ref skippableIterationCount = skippableIterationCounts[index];
                 compressed += skippableIterationCount - 1;
                 auto end = pulledIndex + skippableIterationCount - 1;
