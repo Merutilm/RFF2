@@ -67,7 +67,7 @@ namespace merutilm::rff2::ImGuiUtils {
             const float x = min.x + static_cast<float>(i);
             ImGui::GetWindowDrawList()->AddRectFilled(
                     {x, min.y}, {x + 1, max.y},
-                    ImGui::ColorConvertFloat4ToU32({color.r, color.g, color.b, color.a}));
+                    ImGui::GetColorU32({color.r, color.g, color.b, color.a}));
         }
     }
 } // namespace merutilm::rff2::ImGuiUtils

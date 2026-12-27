@@ -668,7 +668,7 @@ namespace merutilm::rff2 {
                 selected = i;
             if (selected == i)
                 ImGui::GetWindowDrawList()->AddRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax(),
-                                                    Constants::UI::SELECTED_COLOR_HIGHLIGHT, 0, 0,
+                                                    ImGui::GetColorU32(Constants::UI::SELECTED_COLOR_HIGHLIGHT), 0, 0,
                                                     Constants::UI::SELECTED_COLOR_THICKNESS);
             ImGui::SameLine();
             float strength = 0;
@@ -931,10 +931,10 @@ namespace merutilm::rff2 {
             const glm::vec4 &color = keys[i].color;
             ImDrawList *draw = ImGui::GetWindowDrawList();
             draw->AddCircleFilled(center, Constants::UI::GRADIENT_KEY_RADIUS,
-                                  ImGui::ColorConvertFloat4ToU32({color.r, color.g, color.b, 1}));
+                                  ImGui::GetColorU32({color.r, color.g, color.b, 1}));
             draw->AddCircle(center, Constants::UI::GRADIENT_KEY_RADIUS,
-                            i == selected ? Constants::UI::SELECTED_COLOR_HIGHLIGHT : IM_COL32_WHITE, 0,
-                            Constants::UI::SELECTED_COLOR_THICKNESS);
+                            ImGui::GetColorU32(i == selected ? Constants::UI::SELECTED_COLOR_HIGHLIGHT : IM_COL32_WHITE),
+                            0, Constants::UI::SELECTED_COLOR_THICKNESS);
         }
         panel.help("Drag the key to move it. Click the empty space to add a new key, and right click the key "
                    "to remove it.");
@@ -1200,8 +1200,9 @@ namespace merutilm::rff2 {
                 if (selected == i) {
 
                     ImDrawList *draw = ImGui::GetWindowDrawList();
-                    draw->AddRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), Constants::UI::SELECTED_COLOR_HIGHLIGHT,
-                                  0.0f, 0, Constants::UI::SELECTED_COLOR_THICKNESS);
+                    draw->AddRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax(),
+                                  ImGui::GetColorU32(Constants::UI::SELECTED_COLOR_HIGHLIGHT), 0.0f, 0,
+                                  Constants::UI::SELECTED_COLOR_THICKNESS);
                 }
 
                 ImGui::SameLine();

@@ -53,6 +53,18 @@ namespace merutilm::rff2::Constants::UI {
     constexpr float ANIMATION_SECONDS = 0.2f;
     constexpr float SLIDE_SECONDS = 0.25f;
     constexpr float PAGE_APPEARANCE_OFFSET = 14; // the page moves up while it appears
+    constexpr float CARD_ARROW_WIDTH = 18;
+
+    // settings panel, floating
+    constexpr float FLOATING_OPACITY = 0.62f;
+    constexpr float FLOATING_ROUNDING = 10;
+
+    // the panel is docked if it is released closer than this to the right of the window
+    constexpr float DOCK_DISTANCE = 32;
+    constexpr float DOCK_GUIDE_WIDTH = 4;
+
+    constexpr float DEFAULT_FLOATING_HEIGHT = 640;
+    constexpr float MIN_FLOATING_HEIGHT = 320;
 
     constexpr auto RAIL_COLOR = IM_COL32(11, 13, 17, 255);
     constexpr auto CARD_COLOR = IM_COL32(24, 27, 34, 255);

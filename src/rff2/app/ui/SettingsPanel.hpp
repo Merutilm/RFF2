@@ -20,11 +20,12 @@ namespace merutilm::rff2 {
     class RFF2;
 
     /**
-     * The frame of the settings, docked at the right of the window. The cards are drawn by Fn...,
-     * with the methods of this class.
+     * The frame of the settings, docked at the right of the window. Drag any empty space of it to detach it, then it
+     * is translucent and floats over the image. It is docked again if it is released at the right of the window. The
+     * cards are drawn by Fn..., with the methods of this class.
      * - Rail : the icons of the pages. Click the current one again to hide the page.
      * - Page : the settings are divided into the cards. The effect can be turned off in the title of the card, and its
-     *   settings are restored if it is turned on again.
+     *   settings are restored if it is turned on again. Click the title to fold the card.
      * - Row : the label is always at the left, and the point is displayed if the value is not the default. Click the
      * point to restore it. The description is displayed if the mouse is over the label.
      * - Search : finds the rows of all pages.
@@ -55,6 +56,20 @@ namespace merutilm::rff2 {
             float position; // 0 : off, 1 : on
         };
 
+        struct CardState {
+            Page page = Page::FILE;
+            bool opened = true;
+
+            // 0 : only the title, 1 : completely opened
+            float openness = 1;
+
+            // the height of the rows when it is completely opened
+            float height = 0;
+
+            // whether one of the rows is not the default
+            bool changed = false;
+        };
+
         struct ScrollState {
             float position = 0;
             float target = 0;
@@ -63,7 +78,7 @@ namespace merutilm::rff2 {
         PanelAnimationManager animations;
 
         bool visible = true;
-        float visibility = 1; // 0 : outside of the window, 1 : at the right edge
+        float visibility = 1; // 0 : hidden, 1 : completely shown
 
         Page page = Page::LOCATION;
         bool pageVisible = true;
@@ -71,6 +86,22 @@ namespace merutilm::rff2 {
         float pageAppearance = 1; // 0 when the page is changed
         float railPosition = static_cast<float>(Page::LOCATION); // the mark of the current page
         float pageWidth = Constants::UI::DEFAULT_PAGE_WIDTH;
+
+        bool floating = false;
+
+        // 0 : docked, 1 : floating
+        float floatingRatio = 0;
+
+        // the distance from the top right corner of the window
+        ImVec2 floatingOffset = {0, 0};
+
+        // floatingOffset when the empty space is pressed, only while it is pressed
+        std::optional<ImVec2> pressedOffset = std::nullopt;
+
+        // whether the mouse is moved after pressing
+        bool dragged = false;
+        float floatingHeight = Constants::UI::DEFAULT_FLOATING_HEIGHT;
+
         bool searchFocusRequested = false;
         std::string search;
 
@@ -78,6 +109,10 @@ namespace merutilm::rff2 {
         const char *settingsBegin = nullptr;
         const char *currentCard = nullptr;
         bool cardOpened = false; // the child window of the card, the search opens it when the first row is found
+
+        // false while the rows are skipped, because the card is folded or outside of the scroll
+        bool rowsVisible = false;
+
         int cardDepth = 0;
         size_t foundRows = 0;
         bool helpAvailable = false; // whether the previous row is visible, for help()
@@ -88,6 +123,10 @@ namespace merutilm::rff2 {
         uint64_t recomputeCount = 0;
 
         std::unordered_map<ImGuiID, SwitchState> switches;
+
+        // the key is the title
+        std::unordered_map<std::string, CardState> cards;
+
         // the address and the size of the values changed while the effect is turned off
         std::unordered_map<const void *, size_t> editedValues;
         std::unordered_map<std::string, ScrollState> scrolls;
@@ -102,7 +141,7 @@ namespace merutilm::rff2 {
 
         [[nodiscard]] bool isVisible() const { return visible; }
 
-        /** 0 if it is outside of the window, 1 if it is completely shown. */
+        /** 0 if it is hidden, 1 if it is completely shown. */
         [[nodiscard]] float getVisibility() const { return visibility; }
 
         // the methods below are used by the cards of Fn...
@@ -165,11 +204,25 @@ namespace merutilm::rff2 {
         void setVisible(bool value);
         void setPageVisible(bool value);
         void setPage(Page target);
+        void setFloating(bool value);
+        void setCardOpened(CardState &card, bool value);
+
+        /** Detaches, moves and docks the panel by dragging the empty space. It must be called after the items. */
+        void updateDrag();
 
         // frame
+
+        /** The opaque color becomes translucent while the panel is floating. */
+        [[nodiscard]] ImVec4 getBackgroundColor(ImU32 color) const;
         void renderRail(float height);
         void renderPage(RFF2 &app, float width, float height);
+
+        /** Changes the height of the floating panel by dragging the bottom of it. */
+        void renderHeightSplitter(float width, float height, float maxHeight);
         void renderHeader();
+
+        /** Folds all cards of the page, or unfolds them if all of them are folded. It is at the right of the title. */
+        void renderFoldButton(ImVec2 position, float width);
         void renderActions(RFF2 &app);
         void renderCards(RFF2 &app, Page target);
         static void drawIcon(ImDrawList *draw, Page target, ImVec2 center, float radius, ImU32 color);
@@ -185,6 +238,10 @@ namespace merutilm::rff2 {
         // card and row
         [[nodiscard]] bool matches(const char *label) const;
         void openCardWindow(const char *title);
+
+        /** Draws the arrow and the title of the card. Click it to fold or unfold the card. */
+        void renderCardTitle(const char *title, CardState &card);
+
         /** @param value used to compare with the default settings, if it is a part of the settings */
         bool beginRow(const char *label, void *value, size_t size, bool &changed);
         bool endRow(const void *value, size_t size, bool changed);
