@@ -385,7 +385,7 @@ namespace merutilm::rff2 {
         auto &ptbSettings = fractalSettings.perturbation;
         if (ptbSettings.autoMaxIteration) {
             ptbSettings.logMaxIteration =
-                    std::max(ptbSettings.logMaxIteration,
+                    std::max(Constants::Fractal::MIN_LOG_MAX_ITERATION,
                              rff_math::log10(getMergedPeriod() * dex(ptbSettings.autoIterationMultiplier)));
         }
     }

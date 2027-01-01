@@ -109,6 +109,13 @@ namespace merutilm::rff2 {
             recomputeThreaded(recomputeMode);
             // it is threaded, do not notify
         }
+
+        if (std::shared_ptr<Settings> s; (s = requests.exportedAutoManagedSettings.load()) != nullptr) {
+            std::scoped_lock lock2(requests.exportedAutoManagedSettingsMutex);
+            applyExportedAutoManagedSettings(s);
+            requests.exportedAutoManagedSettings.exchange(nullptr);
+        }
+
     }
 
     void RFF2::resolveCreateImageRequest() {
@@ -259,7 +266,7 @@ namespace merutilm::rff2 {
                                                            .fixedPrecisionNeg = 1,
                                                    },
                                            .mpa = ClcApproxPresets::UltraFast().genMPA(),
-                                           .perturbation = {.logMaxIteration = 3,
+                                           .perturbation = {.logMaxIteration = Constants::Fractal::MIN_LOG_MAX_ITERATION,
                                                             .smoothIteration = true,
                                                             .autoMaxIteration = true,
                                                             .interiorDetectRadiusPower = 9,
@@ -303,7 +310,7 @@ namespace merutilm::rff2 {
                                                            .fixedPrecisionNeg = 1,
                                                    },
                                            .mpa = ClcApproxPresets::UltraFast().genMPA(),
-                                           .perturbation = {.logMaxIteration = 3,
+                                           .perturbation = {.logMaxIteration = Constants::Fractal::MIN_LOG_MAX_ITERATION,
                                                             .smoothIteration = true,
                                                             .autoMaxIteration = true,
                                                             .interiorDetectRadiusPower = 9,
@@ -904,6 +911,7 @@ namespace merutilm::rff2 {
 
                 if (success) {
                     loadSettingsFromRenderData(s);
+                    requests.requestAutoManagedSettings(s);
                     beforeIterationFill(s, requested);
                     success = fillIteration(start, s);
                 }
@@ -917,7 +925,7 @@ namespace merutilm::rff2 {
         });
     }
 
-    void RFF2::moveCursorToCenter() const {
+    void RFF2::moveCursorToCenter() {
         const auto data = getCurrentRenderData();
         if (!data || settings.fractal.hnre.lockLocationForHNRELoop)
             return;
@@ -942,7 +950,7 @@ namespace merutilm::rff2 {
         }
     }
 
-    void RFF2::beforeIterationFill(const Settings &s, const FractalSettings &requested) const {
+    void RFF2::beforeIterationFill(const Settings &s, const FractalSettings &requested) {
         if (settings.explore.autoMoveCursorToCenter) {
             moveCursorToCenter();
         }
@@ -973,6 +981,12 @@ namespace merutilm::rff2 {
         s.fractal = renderData->fractalSettings;
     }
 
+
+    void RFF2::applyExportedAutoManagedSettings(std::shared_ptr<Settings> s) {
+        //auto managed settings are displayed here
+        settings.fractal.perturbation.logMaxIteration = s->fractal.perturbation.logMaxIteration;
+    }
+
     bool RFF2::isReferenceTooDeep(const Settings &s) const {
         if (!renderData || !renderData->getReference())
             return false;
@@ -982,7 +996,7 @@ namespace merutilm::rff2 {
                reference.calcHighestDcMax(dcMax) > dex(Constants::Fractal::HNRE_MAX_DC_RADIUS);
     }
 
-    bool RFF2::isLoopAvailable(const FractalSettings &frt) const {
+    bool RFF2::isLoopAvailable(const FractalSettings &frt) {
         const auto data = getCurrentRenderData();
         return data && data->getReference() &&
                data->fractalSettings.hnre.hnrePeriodRequests.getRaw() == frt.hnre.hnrePeriodRequests.getRaw() &&
