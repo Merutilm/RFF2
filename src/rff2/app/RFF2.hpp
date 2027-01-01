@@ -280,6 +280,8 @@ namespace merutilm::rff2 {
 
         auto getFnRefCalc(double startTime);
 
+        auto getFnPublishRenderData();
+
     protected:
         void renderImGui() override;
 
@@ -674,6 +676,12 @@ namespace merutilm::rff2 {
                 setStatusMessage(Constants::Status::TIME_STATUS,
                                  std::format("Time : {}", Utilities::formatTime(time - startTime)));
             }
+        };
+    }
+
+    inline auto RFF2::getFnPublishRenderData() {
+        return [this](std::shared_ptr<MB2RenderDataBase> data) {
+            setCurrentRenderData(std::move(data));
         };
     }
 } // namespace merutilm::rff2

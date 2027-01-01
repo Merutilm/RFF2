@@ -82,9 +82,7 @@ namespace merutilm::rff2 {
 
         auto &calc = app.getSettings().fractal;
         automaticIterations(app, panel);
-        ImGui::BeginDisabled(calc.perturbation.autoMaxIteration);
-        panel.inputDouble("Log Max Iteration", &calc.perturbation.logMaxIteration);
-        ImGui::EndDisabled();
+        panel.inputDouble("Log Max Iteration", &calc.perturbation.logMaxIteration);;
         panel.help("Set the logarithm of maximum iteration. It is disabled when Auto iteration is enabled.");
 
 

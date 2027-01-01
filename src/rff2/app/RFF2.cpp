@@ -122,31 +122,32 @@ namespace merutilm::rff2 {
     RFFResult RFF2::createAppropriateRenderData(const bool computeShader, const double logZoomTest,
                                                 const double startTime, const FractalSettings &frt, const dex dcMax,
                                                 const int64_t exp10, const size_t refInitialCapacity) {
-        const auto fnPublish = [this](std::shared_ptr<MB2RenderDataBase> data) {
-            setCurrentRenderData(std::move(data));
-        };
+        auto fnRefCalc = getFnRefCalc(startTime);
+        auto fnCreatingTable = getFnCreatingTable(startTime);
+        auto fnPublishRenderData = getFnPublishRenderData();
+
         if (computeShader) {
             if (logZoomTest <= Constants::Fractal::COMPUTESHADER_ZOOM_THRESHOLD) {
                 const RFFResult r = FloatMB2RenderData::createRenderData(
-                        state, frt, computeShader, *memoryPool, dcMax, exp10, refInitialCapacity,
-                        getFnRefCalc(startTime), getFnCreatingTable(startTime), fnPublish);
+                        state, frt, computeShader, *memoryPool, dcMax, exp10, refInitialCapacity, std::move(fnRefCalc),
+                        std::move(fnCreatingTable), std::move(fnPublishRenderData));
                 // the transform between the levels of HNRE can be larger than the zoom
                 if (r != RFFResults::SUCCESS || renderData->getReference()->hnreMaxLogTransform() <=
                                                         Constants::Fractal::COMPUTESHADER_ZOOM_THRESHOLD)
                     return r;
             }
             return FexMB2RenderData::createRenderData(state, frt, computeShader, *memoryPool, dcMax, exp10,
-                                                      refInitialCapacity, getFnRefCalc(startTime),
-                                                      getFnCreatingTable(startTime), fnPublish);
+                                                      refInitialCapacity, std::move(fnRefCalc),
+                                                      std::move(fnCreatingTable), std::move(fnPublishRenderData));
         } else {
             if (logZoomTest > Constants::Fractal::MULTITHREAD_ZOOM_THRESHOLD) {
                 return DexMB2RenderData::createRenderData(state, frt, computeShader, *memoryPool, dcMax, exp10,
-                                                          refInitialCapacity, getFnRefCalc(startTime),
-                                                          getFnCreatingTable(startTime), fnPublish);
+                                                          refInitialCapacity, std::move(fnRefCalc),
+                                                          std::move(fnCreatingTable), std::move(fnPublishRenderData));
             } else {
-                return DoubleMB2RenderData::createRenderData(state, frt, computeShader, *memoryPool, dcMax, exp10,
-                                                             refInitialCapacity, getFnRefCalc(startTime),
-                                                             getFnCreatingTable(startTime), fnPublish);
+                return DoubleMB2RenderData::createRenderData(
+                        state, frt, computeShader, *memoryPool, dcMax, exp10, refInitialCapacity, std::move(fnRefCalc),
+                        std::move(fnCreatingTable), std::move(fnPublishRenderData));
             }
         }
     }
@@ -241,49 +242,48 @@ namespace merutilm::rff2 {
 
     Settings RFF2::genDefaultSettings() {
 #ifndef NDEBUG
-        return Settings{.file = {.autoSaveBackup = true},
-                        .fractal =
-                                FractalSettings{.general = {.bailout = 2.1f, .logZoom = 2, .threads = 1},
-                                                .reference =
-                                                        {
-                                                                .center = fixed_point_complex(
-                                                                        "-0.85", "0", Perturbator::logZoomToExp10(2)),
-                                                                .useParallelRefCalculation = false,
-                                                                .sync = ClcSyncPresets::Fast().genRefSync(),
-                                                                .compression = {.minCompressSize = 0,
-                                                                                .compressionThresholdPower = 0},
-                                                                .reuse = false,
-                                                                .useFixedPrecision = false,
-                                                                .partitionSize = 512,
-                                                                .fixedPrecisionNeg = 1,
-                                                        },
-                                                .mpa = ClcApproxPresets::UltraFast().genMPA(),
-                                                .perturbation = {.logMaxIteration = 3,
-                                                                 .smoothIteration = true,
-                                                                 .autoMaxIteration = true,
-                                                                 .interiorDetectRadiusPower = 9,
-                                                                 .autoIterationMultiplier = 100,
-                                                                 .absoluteIterationMode = false},
-                                                .hnre = {.hnrePeriodRequests = {},
-                                                         .hnreRadiusThresholdPower = 0,
-                                                         .hnreMaxIterationMultiplier = 100,
-                                                         .hnreInterferenceTolerancePower =
-                                                                 Constants::Fractal::HNRE_INTERFERENCE_TOLERANCE_POWER}},
-                        .render = {.display = RndDisplayPresets::Low().genDisplay(),
-                                   .computeShader = RndComputePresets::None().genComputeShader()},
-                        .shader = {.palette =
-                                           ShdLegacyPalettePresets(ShdLegacyPalettePresets::Type::LONG_STRATA).genPalette(),
-                                   .stripe = ShdStripePresets(ShdStripePresets::Type::DISABLED).genStripe(),
-                                   .surface = ShdSurfacePresets(ShdSurfacePresets::Type::DISABLED).genSurface(),
-                                   .color = ShdColorPresets(ShdColorPresets::Type::DISABLED).genColor(),
-                                   .fog = ShdFogPresets(ShdFogPresets::Type::DISABLED).genFog(),
-                                   .bloom = ShdBloomPresets(ShdBloomPresets::Type::DISABLED).genBloom(),
-                                   .noiseReduction = {true, 2, 0.1f},
-                                   .fractal3D = {false, 85, 0, 1, 0, 10.f}},
-                        .video = {.data = {.defaultZoomIncrement = 2, .isStatic = false},
-                                  .animation = {.overZoom = 2, .showText = true, .mps = 1},
-                                  .exportation = {.fps = 60, .quality = 23}},
-                        .explore = {.autoMoveCursorToCenter = false, .locator = {.burst = false}}};
+        return Settings{
+                .file = {.autoSaveBackup = true},
+                .fractal = FractalSettings{.general = {.bailout = 2.1f, .logZoom = 2, .threads = 1},
+                                           .reference =
+                                                   {
+                                                           .center = fixed_point_complex(
+                                                                   "-0.85", "0", Perturbator::logZoomToExp10(2)),
+                                                           .useParallelRefCalculation = false,
+                                                           .sync = ClcSyncPresets::Fast().genRefSync(),
+                                                           .compression = {.minCompressSize = 0,
+                                                                           .compressionThresholdPower = 0},
+                                                           .reuse = false,
+                                                           .useFixedPrecision = false,
+                                                           .partitionSize = 512,
+                                                           .fixedPrecisionNeg = 1,
+                                                   },
+                                           .mpa = ClcApproxPresets::UltraFast().genMPA(),
+                                           .perturbation = {.logMaxIteration = 3,
+                                                            .smoothIteration = true,
+                                                            .autoMaxIteration = true,
+                                                            .interiorDetectRadiusPower = 9,
+                                                            .autoIterationMultiplier = 100,
+                                                            .absoluteIterationMode = false},
+                                           .hnre = {.hnrePeriodRequests = {},
+                                                    .hnreRadiusThresholdPower = 0,
+                                                    .hnreMaxIterationMultiplier = 100,
+                                                    .hnreInterferenceTolerancePower =
+                                                            Constants::Fractal::HNRE_INTERFERENCE_TOLERANCE_POWER}},
+                .render = {.display = RndDisplayPresets::Low().genDisplay(),
+                           .computeShader = RndComputePresets::None().genComputeShader()},
+                .shader = {.palette = ShdLegacyPalettePresets(ShdLegacyPalettePresets::Type::LONG_STRATA).genPalette(),
+                           .stripe = ShdStripePresets(ShdStripePresets::Type::DISABLED).genStripe(),
+                           .surface = ShdSurfacePresets(ShdSurfacePresets::Type::DISABLED).genSurface(),
+                           .color = ShdColorPresets(ShdColorPresets::Type::DISABLED).genColor(),
+                           .fog = ShdFogPresets(ShdFogPresets::Type::DISABLED).genFog(),
+                           .bloom = ShdBloomPresets(ShdBloomPresets::Type::DISABLED).genBloom(),
+                           .noiseReduction = {true, 2, 0.1f},
+                           .fractal3D = {false, 85, 0, 1, 0, 10.f}},
+                .video = {.data = {.defaultZoomIncrement = 2, .isStatic = false},
+                          .animation = {.overZoom = 2, .showText = true, .mps = 1},
+                          .exportation = {.fps = 60, .quality = 23}},
+                .explore = {.autoMoveCursorToCenter = false, .locator = {.burst = false}}};
 #else
         return Settings{
                 .file = {.autoSaveBackup = true},
@@ -316,8 +316,7 @@ namespace merutilm::rff2 {
                                                             Constants::Fractal::HNRE_INTERFERENCE_TOLERANCE_POWER}},
                 .render = {.display = RndDisplayPresets::High().genDisplay(),
                            .computeShader = RndComputePresets::None().genComputeShader()},
-                .shader = {.palette =
-                                   ShdLegacyPalettePresets(ShdLegacyPalettePresets::Type::LONG_STRATA).genPalette(),
+                .shader = {.palette = ShdLegacyPalettePresets(ShdLegacyPalettePresets::Type::LONG_STRATA).genPalette(),
                            .stripe = ShdStripePresets(ShdStripePresets::Type::DISABLED).genStripe(),
                            .surface = ShdSurfacePresets(ShdSurfacePresets::Type::DISABLED).genSurface(),
                            .color = ShdColorPresets(ShdColorPresets::Type::DISABLED).genColor(),
@@ -452,7 +451,8 @@ namespace merutilm::rff2 {
 
     void RFF2::zoom(const int16_t px, const int16_t py, const double logIncrement) {
 
-        settings.fractal.general.logZoom = std::clamp(settings.fractal.general.logZoom, Constants::Fractal::ZOOM_MIN, Constants::Fractal::ZOOM_MAX);
+        settings.fractal.general.logZoom = std::clamp(settings.fractal.general.logZoom, Constants::Fractal::ZOOM_MIN,
+                                                      Constants::Fractal::ZOOM_MAX);
         if (settings.fractal.hnre.lockLocationForHNRELoop) {
             // the center is fixed
             settings.fractal.general.logZoom += logIncrement;
@@ -615,7 +615,7 @@ namespace merutilm::rff2 {
         renderer->computeHNREGeneralIterateFex->setExtent({.width = iw, .height = ih});
         renderer->computeIgnoreIsolated->setExtent({.width = iw, .height = ih});
 
-        //visible buffer
+        // visible buffer
         renderer->pixelIterationBuffer->resize(iw, ih, useModular);
         renderer->displayModular();
         renderer->lastFrameIndex.reset();
@@ -722,12 +722,11 @@ namespace merutilm::rff2 {
         const auto blurredImageExtent =
                 RendererUtils::getBlurredImageExtent(extent, settings.render.display.clarityMultiplier);
 
-        sharedImg.appendMultiframeImageContext(MF_MAIN_RENDER_IMAGE_PRIMARY,
-                                               iiiGetter(internalImageExtent, VK_FORMAT_R16G16B16A16_UNORM,
-                                                         VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT |
-                                                                 VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT |
-                                                                 VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
-                                                                 VK_IMAGE_USAGE_SAMPLED_BIT));
+        sharedImg.appendMultiframeImageContext(
+                MF_MAIN_RENDER_IMAGE_PRIMARY,
+                iiiGetter(internalImageExtent, VK_FORMAT_R16G16B16A16_UNORM,
+                          VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT |
+                                  VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_SAMPLED_BIT));
         sharedImg.appendImageContext(MAIN_RENDER_IMAGE_SNAPSHOT,
                                      iiiGetter(internalImageExtent, VK_FORMAT_R16G16B16A16_UNORM,
                                                VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT));
@@ -955,8 +954,8 @@ namespace merutilm::rff2 {
             saveBackup(requested);
 
         assert(renderData->getReference());
-        const dex pixelSize = dex::ONE / rff_math::exp10(s.fractal.general.logZoom) /
-                              dex(s.render.display.clarityMultiplier);
+        const dex pixelSize =
+                dex::ONE / rff_math::exp10(s.fractal.general.logZoom) / dex(s.render.display.clarityMultiplier);
         renderer->pixelIterationBuffer->reloadIterationBuf(
                 renderData->getPeriodMat(), s.fractal.perturbation.logMaxIteration,
                 renderData->getPerturbator()->calcEscapeTransform(pixelSize), !s.render.computeShader.use);
@@ -970,7 +969,9 @@ namespace merutilm::rff2 {
         }
     }
 
-    void RFF2::loadSettingsFromRenderData(Settings &s) const { s.fractal = renderData->fractalSettings; }
+    void RFF2::loadSettingsFromRenderData(Settings &s) const {
+        s.fractal = renderData->fractalSettings;
+    }
 
     bool RFF2::isReferenceTooDeep(const Settings &s) const {
         if (!renderData || !renderData->getReference())
@@ -1128,7 +1129,8 @@ namespace merutilm::rff2 {
             const ReferenceDataBase &reference = *renderData->getReference();
             const bool special = renderData->fractalSettings.hnre.hnreInterferenceTolerancePower == 0;
             if (special && reference.chainCount() != reference.hnreCount()) {
-                Utilities::updateNotice("\"Compute shader\" feature in HNRE-Special reference with non-diagonal periods");
+                Utilities::updateNotice(
+                        "\"Compute shader\" feature in HNRE-Special reference with non-diagonal periods");
                 return false;
             }
 
