@@ -18,8 +18,8 @@ namespace merutilm::rff2 {
      * The precision of the integer part is guaranteed up to 2^64 - 1 only at initialization.
      * Behavior for larger integer is undefined (precision loss). For the sake of fast computation,
      * many implementations assume that a decimal part is always exist.
-     * Therefore, <code>exp10, exp2div64</code> must be <code>negative</code>. However, when these objects are used in calculations
-     * with one another, the precision of the integer part is guaranteed.
+     * Therefore, <code>exp10, exp2div64</code> must be <code>negative</code>. However, when these objects are used in
+     * calculations with one another, the precision of the integer part is guaranteed.
      */
     struct fixed_point_decimal {
         static_assert(GMP_NUMB_BITS == 64);
@@ -135,7 +135,7 @@ namespace merutilm::rff2 {
          * @param result the reference of result.
          * @param v operand
          */
-        static void sqrt(fixed_point_decimal& result, const fixed_point_decimal &v);
+        static void sqrt(fixed_point_decimal &result, const fixed_point_decimal &v);
 
         void limbs_lshift(int64_t limb_shift);
 
@@ -169,7 +169,6 @@ namespace merutilm::rff2 {
 
     private:
         void export_value(uint64_t &mantissa_bit, mp_size_t &f_exp2) const;
-
     };
 
 
@@ -203,7 +202,8 @@ namespace merutilm::rff2 {
     inline fixed_point_decimal::fixed_point_decimal(const fixed_point_decimal &other) :
         raw(new mp_limb_t[other.alloc]), off(other.off), data(raw + off), size(other.size), alloc(other.alloc),
         exp2div64(other.exp2div64) {
-        if (other.size != 0) mpn_copyi(data, other.data, std::abs(other.size));
+        if (other.size != 0)
+            mpn_copyi(data, other.data, std::abs(other.size));
     }
 
 
@@ -220,7 +220,8 @@ namespace merutilm::rff2 {
         off = other.off;
         exp2div64 = other.exp2div64;
         data = raw + off;
-        if (other.size != 0) mpn_copyi(data, other.data, std::abs(other.size));
+        if (other.size != 0)
+            mpn_copyi(data, other.data, std::abs(other.size));
         return *this;
     }
 
@@ -476,7 +477,7 @@ namespace merutilm::rff2 {
         if (lhs.size == 0) {
             if (&result == &rhs) {
                 result.size = -result.size;
-            }else{
+            } else {
                 result.try_realloc_inc(rhs_size);
                 mpn_copyi(result.data, rhs.data, rhs_size);
                 result.size = -rhs.size;
@@ -525,9 +526,7 @@ namespace merutilm::rff2 {
         }
     }
 
-    inline void fixed_point_decimal::zero() {
-        size = 0;
-    }
+    inline void fixed_point_decimal::zero() { size = 0; }
 
     inline void fixed_point_decimal::one() {
         const int64_t min_size = -exp2div64 + 1;
@@ -571,13 +570,17 @@ namespace merutilm::rff2 {
         const uint64_t value_scale = std::abs(value);
 
         if (limbs_cnt != min_size) {
-            if (limbs_cnt > min_size) return size >= 0 ? 1 : -1;
-            else return value >= 0 ? -1 : 1;
+            if (limbs_cnt > min_size)
+                return size >= 0 ? 1 : -1;
+            else
+                return value >= 0 ? -1 : 1;
         }
 
         if (data[-exp2div64] != value_scale) {
-            if (data[-exp2div64] > value_scale) return size >= 0 ? 1 : -1;
-            else return value >= 0 ? -1 : 1;
+            if (data[-exp2div64] > value_scale)
+                return size >= 0 ? 1 : -1;
+            else
+                return value >= 0 ? -1 : 1;
         }
 
         int64_t idx = -exp2div64 - 1;
@@ -641,8 +644,8 @@ namespace merutilm::rff2 {
 
         result.try_realloc_inc(lhs_size + 1);
         result.data[lhs_size] = mpn_mul_1(result.data, lhs.data, lhs_size, rhs);
-        result.size = lhs_size + (result.data[lhs_size] != 0);
-        result.size = lhs.size < 0 ? -result.size : result.size;
+        const auto result_size = lhs_size + (result.data[lhs_size] != 0);
+        result.size = lhs.size < 0 ? -result_size : result_size;
     }
 
     inline void fixed_point_decimal::mul(fixed_point_decimal &result, const fixed_point_decimal &lhs,
@@ -730,7 +733,7 @@ namespace merutilm::rff2 {
         }
         const int64_t shift = -v.exp2div64;
 
-        result.try_realloc_inc(v.size * 2 + shift,false);
+        result.try_realloc_inc(v.size * 2 + shift, false);
         mpn_copyi(result.data + v.size + shift, v.data, v.size);
         mpn_zero(result.data + v.size, shift);
         mpn_sqrtrem(result.data, nullptr, result.data + v.size, v.size + shift);
@@ -751,7 +754,7 @@ namespace merutilm::rff2 {
         if (off < -exp2div64 + limb_shift) {
             off = -exp2div64 + limb_shift;
             if (!try_realloc_inc(limbs_cnt)) {
-               mpn_copyd(raw + off, data, limbs_cnt);
+                mpn_copyd(raw + off, data, limbs_cnt);
             }
         }
         off -= limb_shift;
